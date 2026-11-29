@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.11.25-A"  # + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.11.28-A"  # FIX 2026.11.28-D (lot 28-D) : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -1921,8 +1921,87 @@ DEBIAN_SSH_USER = "sebastien"
 # (ex-bloc dupliqué dans les exécuteurs azura + ex-TODO « Phase 6 »)
 # ═══════════════════════════════════════════════════════════════════════
 
+def _maj_cache_mapping(song_id_radiodj, station_id, media_azura, methode,
+                       song, tache_id=None):
+    """FIX 2026.11.28-D — auto-réparation du cache mapping_radiodj_azura.
+
+    Écrit (upsert) la correspondance trouvée par une résolution par
+    recherche — mêmes colonnes et même INSERT ... ON DUPLICATE KEY UPDATE
+    que le module rotation 21.3 (ResolveurMapping). Une fois la ligne
+    écrite (confiance ≥ 0.75 pour path_exact / artist_title_normalized),
+    les résolutions suivantes du couple song/station sortent du cache :
+    plus de list_media_all (~35 s par station) à chaque enregistrement.
+
+    song = valeurs utilisées pour le matching (hints compris) :
+    {'artist', 'title', 'album', 'path'}.
+    Best-effort : toute anomalie est journalisée (si tache_id fourni) et
+    JAMAIS remontée à l'appelant — le cache se reconstruira de toute façon
+    au prochain MAPPING_BOOTSTRAP."""
+    if not media_azura or not station_id:
+        return False
+    _confiance = {'path_exact': 1.0, 'path_normalized': 0.95,
+                  'artist_title_exact': 0.85,
+                  'artist_title_normalized': 0.75}.get(methode, 0.5)
+    if _confiance < 0.75:
+        return False
+    media_id_azura = media_azura.get('id')
+    if not media_id_azura:
+        return False
+    artist = (song.get('artist') or '')
+    title = (song.get('title') or '')
+    song_path = (song.get('path') or '')
+    album = (song.get('album') or '')
+    basename_radiodj = (song_path.rsplit('\\', 1)[-1] if '\\' in song_path
+                        else song_path.rsplit('/', 1)[-1])
+    try:
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor()
+        cursor.execute(
+            "INSERT INTO mapping_radiodj_azura "
+            "(date_creation, date_derniere_verif, "
+            " song_id_radiodj, artist_radiodj, title_radiodj, album_radiodj, "
+            " path_radiodj, basename_radiodj, "
+            " media_id_azura, station_id, path_azura, unique_id_azura, "
+            " methode_matching, confiance, actif) "
+            "VALUES (NOW(), NOW(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+            "        %s, %s, TRUE) "
+            "ON DUPLICATE KEY UPDATE "
+            " date_derniere_verif = NOW(), "
+            " media_id_azura = VALUES(media_id_azura), "
+            " path_azura = VALUES(path_azura), "
+            " unique_id_azura = VALUES(unique_id_azura), "
+            " methode_matching = VALUES(methode_matching), "
+            " confiance = VALUES(confiance), "
+            " actif = TRUE, raison_inactivation = NULL",
+            (int(song_id_radiodj), artist[:255], title[:255], album[:255],
+             song_path[:500], (basename_radiodj or '')[:255],
+             int(media_id_azura), int(station_id),
+             (media_azura.get('path') or '')[:500],
+             (media_azura.get('unique_id') or '')[:64],
+             methode, _confiance)
+        )
+        db.commit()
+        cursor.close()
+        db.close()
+        if tache_id:
+            logger(tache_id, f"[OK] cache mapping auto-réparé: song "
+                             f"{song_id_radiodj} / station {station_id} → "
+                             f"média {media_id_azura} ({methode}, confiance "
+                             f"{_confiance}) — les prochaines résolutions "
+                             f"sortiront du cache.")
+        return True
+    except Exception as _e_map:
+        if tache_id:
+            logger(tache_id, f"[INFO] écriture cache mapping impossible "
+                             f"(non bloquant — le cache se corrigera au "
+                             f"prochain sync mapping): "
+                             f"{type(_e_map).__name__}: {_e_map}")
+        return False
+
+
 def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
-                             utiliser_cache=True):
+                             utiliser_cache=True, artist_hint=None,
+                             title_hint=None, path_hint=None):
     """
     Lot 21.2 — Résolution song_id_radiodj → media_id AzuraCast.
 
@@ -1932,6 +2011,16 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
          concrétise l'ex-TODO « Phase 6 » du bloc de Phase 1)
       2. Fallback list_media_all() : passe 1 = basename du path exact
          (path_exact), passe 2 = artist+title normalisé
+
+    FIX 2026.11.28-D — hints artist/title/path : valeurs du song AVANT
+    l'enregistrement du modal (21.7 P2). Pour une édition de titre/artiste,
+    la recherche doit porter sur les valeurs que porte ENCORE AzuraCast :
+    après l'UPDATE SQL, chercher le NOUVEAU titre échoue à coup sûr
+    (AzuraCast n'est pas encore mis à jour — constat tâche #47141 du
+    28/11, song 68799). Le cache mapping (clé song_id + station) n'est pas
+    affecté par ces hints. Une résolution par recherche est ensuite
+    ÉCRITE dans le cache (_maj_cache_mapping) : l'enregistrement suivant
+    est immédiat.
 
     Args:
         tache_id: ID de la tâche (pour le journal)
@@ -1954,7 +2043,8 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
         db = pymysql.connect(**DB_CONFIG)
         cursor = db.cursor(pymysql.cursors.DictCursor)
         cursor.execute(
-            "SELECT ID, artist, title, `path` FROM radiodb.songs WHERE ID = %s",
+            "SELECT ID, artist, title, album, `path` FROM radiodb.songs "
+            "WHERE ID = %s",
             (song_id_radiodj,)
         )
         song = cursor.fetchone()
@@ -1971,6 +2061,21 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
     artist = song.get('artist', '') or ''
     title = song.get('title', '') or ''
     song_path = song.get('path', '') or ''
+    # FIX 2026.11.28-D — les hints (valeurs d'avant enregistrement)
+    # remplacent les valeurs relues en base pour le MATCHING uniquement :
+    # après un UPDATE SQL de titre/artiste, la base porte déjà les nouvelles
+    # valeurs alors qu'AzuraCast porte encore les anciennes.
+    if artist_hint is not None:
+        artist = str(artist_hint)
+    if title_hint is not None:
+        title = str(title_hint)
+    if path_hint is not None:
+        song_path = str(path_hint)
+    if (artist_hint is not None or title_hint is not None
+            or path_hint is not None):
+        logger(tache_id, "[INFO] Résolution sur les valeurs d'AVANT "
+                         "enregistrement (le titre vient d'être modifié dans "
+                         "RadioDJ — AzuraCast porte encore les anciennes).")
     logger(tache_id, f"Song RadioDJ: {artist} - {title} (path={song_path})")
 
     # 2. Cache mapping_radiodj_azura (lot 21.3) — tenté en premier, jamais
@@ -2018,6 +2123,7 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
 
         media_id_trouve = None
         methode_match = None
+        media_trouve = None   # FIX 2026.11.28-D — média complet pour le cache
 
         # Passe 1 : matching par basename exact
         for m in rows:
@@ -2026,6 +2132,7 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
             if basename_azura.lower().strip() == basename_radiodj_lower:
                 media_id_trouve = m.get('id')
                 methode_match = 'path_exact'
+                media_trouve = m
                 break
 
         # Passe 2 : matching par artist+title normalisé
@@ -2039,6 +2146,7 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
                     if cle_radiodj == cle_azura:
                         media_id_trouve = m.get('id')
                         methode_match = 'artist_title_normalized'
+                        media_trouve = m
                         break
 
         if not media_id_trouve:
@@ -2047,6 +2155,16 @@ def _resoudre_media_id_azura(tache_id, api, song_id_radiodj, station_id=None,
             return None
 
         logger(tache_id, f"[OK] media_id résolu: {media_id_trouve} (méthode: {methode_match})")
+        # FIX 2026.11.28-D — auto-réparation du cache : la correspondance
+        # trouvée par recherche est écrite (upsert rotation 21.3) pour que
+        # l'enregistrement suivant passe par le cache (immédiat). Best
+        # effort : un échec d'écriture ne remet pas en cause la résolution.
+        _maj_cache_mapping(song_id_radiodj, station_id, media_trouve,
+                           methode_match,
+                           {'artist': artist, 'title': title,
+                            'album': song.get('album') or '',
+                            'path': song_path},
+                           tache_id=tache_id)
         return int(media_id_trouve)
 
     except Exception as e:
@@ -3579,6 +3697,570 @@ def executer_azura_rename_media(tache_id, parametres):
     except Exception as e:
         logger(tache_id, f"[ERREUR INATTENDUE] {type(e).__name__}: {e}")
         logger(tache_id, "=== TERMINÉ === (erreur)")
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# 21.7 P2 — Modal d'édition média : tâche METADATA_UPDATE
+#
+# Le dashboard (Windows, sans internet — cadrage 21.7 §5.2) insère la tâche ;
+# ce worker exécute dans l'ordre :
+#   1. UPDATE songs sur RadioDJ (.30, base radiodb) — écriture SOURCE d'abord ;
+#      si le SQL échoue → RIEN n'est poussé vers AzuraCast (critère n°7).
+#   2. Pour chaque station demandée (6/7) : résolution media_id via le cache
+#      mapping_radiodj_azura (_resoudre_media_id_azura), GET des valeurs
+#      actuelles, PUT delta strict — seuls les champs réellement modifiés
+#      changent ; le bloc custom_fields est toujours reconstruit COMPLET
+#      depuis le GET (valeurs actuelles des slugs non modifiés) pour ne
+#      JAMAIS effacer un champ personnalisé non concerné.
+#   3. Statuts par canal dans le journal + marqueur __METADATA_RESULT__{json}
+#      (raw_append) relu par le blueprint dashboard pour l'affichage modal.
+#
+# Gardes :
+#   - songs.comments n'est JAMAIS écrite (réservée au flag AZURA_* du
+#     pipeline/badge — critère d'acceptation n°10) : aucune entrée
+#     MEDIA_FIELDS ne la déclare, et toute entrée de surcharge qui la
+#     déclarerait en source radiodj est ignorée.
+#   - champs pilotés par MEDIA_FIELDS (racine du config.json worker,
+#     re-relu à chaque tâche ; fallback liste par défaut identique au
+#     cadrage 21.7 §4) — ajouter un champ futur = une entrée de config
+#     (worker ET dashboard), sans code.
+# ═════════════════════════════════════════════════════════════════════════
+
+_MEDIA_FIELDS_DEFAUT = [
+    {"key": "titre", "label": "Titre", "type": "text", "editable": True,
+     "source": "radiodj", "column": "title", "azuracast": "title"},
+    {"key": "artiste", "label": "Artiste", "type": "text", "editable": True,
+     "source": "radiodj", "column": "artist", "azuracast": "artist"},
+    {"key": "album", "label": "Album", "type": "text", "editable": True,
+     "source": "radiodj", "column": "album", "azuracast": "album"},
+    {"key": "genre", "label": "Genre", "type": "text", "editable": True,
+     "source": "radiodj", "column": "id_genre", "ref": "genre.name",
+     "azuracast": "genre"},
+    {"key": "isrc", "label": "ISRC", "type": "text", "editable": True,
+     "source": "radiodj", "column": "isrc", "azuracast": "isrc",
+     "format": "isrc"},
+    {"key": "annee", "label": "Année", "type": "number", "editable": True,
+     "source": "radiodj", "column": "year", "azuracast_custom": "annee"},
+    {"key": "bpm", "label": "BPM", "type": "number", "editable": True,
+     "source": "radiodj", "column": "bpm", "azuracast_custom": "bpm"},
+    {"key": "commentaires", "label": "Commentaires", "type": "text",
+     "editable": True, "source": "azuracast",
+     "azuracast_custom": "commentaires"},
+]
+
+
+def _lire_media_fields_worker():
+    """MEDIA_FIELDS depuis la racine du config.json worker (re-relu à chaque
+    tâche), fallback liste par défaut (identique au cadrage 21.7 §4).
+    Garde critère n°10 : une entrée source=radiodj sur la colonne comments
+    est ignorée (colonne réservée au flag AZURA_*).
+    HOTFIX 27/11 : une entrée genre déclarée en colonne `genre` (source
+    radiodj, sans ref) est normalisée en id_genre + ref genre.name."""
+    try:
+        if os.path.exists(CONFIG_JSON):
+            with open(CONFIG_JSON, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+            liste = cfg.get('MEDIA_FIELDS') if isinstance(cfg, dict) else None
+            if isinstance(liste, list) and liste:
+                champs = [e for e in liste
+                          if isinstance(e, dict) and e.get('key')
+                          and e.get('label')]
+                champs = [e for e in champs
+                          if ((e.get('source') == 'radiodj'
+                               and e.get('column'))
+                              or e.get('azuracast')
+                              or e.get('azuracast_custom'))]
+                champs = [e for e in champs
+                          if not (e.get('source') == 'radiodj'
+                                  and str(e.get('column') or '').strip().lower()
+                                  == 'comments')]
+                # HOTFIX 27/11 — entrée genre en colonne `genre` (surcharge
+                # config.json) normalisée : songs.genre n'existe pas (MySQL
+                # 1054) → id_genre + ref genre.name (RadioDJ v2).
+                champs = [dict(e, column='id_genre', ref='genre.name')
+                          if (e.get('key') == 'genre'
+                              and e.get('source') == 'radiodj'
+                              and not e.get('ref'))
+                          else e for e in champs]
+                if champs:
+                    return champs
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"[MEDIA_FIELDS] Lecture config impossible ({e}) — fallback défaut.")
+    return [dict(e) for e in _MEDIA_FIELDS_DEFAUT]
+
+
+def _media_url_et_cle(station_id, media_id=None):
+    """(url, api_key) pour GET/PUT /api/station/{sid}/file[/{mid}] —
+    config worker (base_url + api_key), fallback constantes historiques.
+    (URL dérivée du pattern _url_key_for_station, en version /file/{id}.)"""
+    azura = _charger_azura_config_worker()
+    base_url = azura.get("base_url", "https://azuracast.2026.airvs.fr")
+    if not base_url.endswith("/api"):
+        base_url = base_url.rstrip("/") + "/api"
+    url = f"{base_url}/station/{int(station_id)}/file"
+    if media_id:
+        url += f"/{int(media_id)}"
+    return url, azura.get("api_key", AZURA_API_KEY)
+
+
+def _normaliser_valeur_modal(champ, valeur):
+    """Normalise une valeur du modal selon le type du champ (côté worker).
+    Returns: (valeur, None) ou (None, message d'erreur)."""
+    cle = champ.get('key')
+    if champ.get('type') == 'number':
+        try:
+            n = float(valeur)
+        except (TypeError, ValueError):
+            return None, f"{cle} : numérique attendu ({valeur!r})"
+        if cle == 'annee':
+            annee = int(round(n))
+            if not 1000 <= annee <= 9999:
+                return None, f"annee hors bornes ({annee})"
+            return annee, None
+        return (int(n) if n == int(n) else n), None
+    texte = str(valeur if valeur is not None else '').strip()
+    if texte == '':
+        return None, f"{cle} : valeur vide"
+    return texte, None
+
+
+def _valeurs_egales(a, b):
+    """Comparaison tolérante — AzuraCast renvoie souvent des chaînes."""
+    if a is None and (b is None or str(b).strip() == ''):
+        return True
+    if b is None and (a is None or str(a).strip() == ''):
+        return True
+    try:
+        return float(str(a).strip()) == float(str(b).strip())
+    except (TypeError, ValueError):
+        pass
+    return str(a).strip() == str(b).strip()
+
+
+def _cf_pour_put(valeur):
+    """FIX 2026.11.28-A — valeur d'un champ personnalisé (custom_fields)
+    telle qu'à envoyer à l'API AzuraCast : l'entité StationMediaCustomField
+    attend ?string et un int déclenche HTTP 500 TypeError
+    StationMediaCustomField::$value::set() (constaté en production le
+    28/11, tâche #46969 — bloc custom_fields portant un entier, BPM/année
+    normalisés en int ou valeur renvoyée en int par le GET)."""
+    if valeur is None:
+        return ""
+    if isinstance(valeur, str):
+        return valeur
+    if isinstance(valeur, bool):
+        return "1" if valeur else "0"
+    if isinstance(valeur, float) and valeur.is_integer():
+        return str(int(valeur))
+    if isinstance(valeur, (int, float)):
+        return str(valeur)
+    return json.dumps(valeur, ensure_ascii=False)
+
+
+def executer_metadonnees_update(tache_id, parametres):
+    """21.7 P2 — Édition des métadonnées d'un titre (modal dashboard).
+
+    Parametres attendus (insérés par blueprints/metadonnees.py) :
+      - song_id_radiodj : ID du song RadioDJ (obligatoire)
+      - station_ids     : liste [6, 7] (défaut [6, 7])
+      - champs          : {key MEDIA_FIELDS: nouvelle valeur} — SEULEMENT les
+                          champs modifiés par l'utilisateur (delta strict)
+
+    HOTFIX 2026.11.27-A : la table songs n'a PAS de colonne `genre` (MySQL
+    1054 constaté en production à la première recherche du modal). Le genre
+    RadioDJ = songs.id_genre → table genre (nom) — pattern 21.3 existant.
+    Champ genre : résolution nom → id_genre ; nom absent de la table genre
+    → genre RadioDJ non modifié (journal) et propagation AzuraCast assurée.
+    """
+    song_id = parametres.get('song_id_radiodj')
+    bruts_station_ids = parametres.get('station_ids') or [6, 7]
+    champs_recus = parametres.get('champs') or {}
+
+    logger(tache_id, "=== DÉBUT ÉDITION MÉTADONNÉES (21.7 P2) ===")
+
+    try:
+        song_id = int(song_id)
+    except (TypeError, ValueError):
+        logger(tache_id, "ERREUR: song_id_radiodj manquant ou invalide.")
+        logger(tache_id, "=== TERMINÉ === (paramètres manquants)")
+        raise ValueError("song_id_radiodj invalide")
+
+    station_ids = []
+    for sid in bruts_station_ids:
+        try:
+            sid_int = int(sid)
+        except (TypeError, ValueError):
+            continue
+        if sid_int in (6, 7) and sid_int not in station_ids:
+            station_ids.append(sid_int)
+    if not station_ids:
+        station_ids = [6, 7]
+
+    if not isinstance(champs_recus, dict) or not champs_recus:
+        logger(tache_id, "ERREUR: aucun champ à modifier (champs vide).")
+        logger(tache_id, "=== TERMINÉ === (aucune modification)")
+        raise ValueError("aucun champ à modifier")
+
+    # 1. Résolution des champs demandés contre MEDIA_FIELDS effectives
+    media_fields = {c['key']: c for c in _lire_media_fields_worker()}
+    champs_valides = {}      # {key: (champ, valeur_normalisée)}
+    rejects = []
+    for cle, valeur in champs_recus.items():
+        champ = media_fields.get(cle)
+        if not champ or not champ.get('editable', False):
+            rejects.append(f"{cle}: champ inconnu/non éditable")
+            continue
+        val, err = _normaliser_valeur_modal(champ, valeur)
+        if err:
+            rejects.append(f"{cle}: {err}")
+            continue
+        champs_valides[cle] = (champ, val)
+    if rejects:
+        logger(tache_id, "[GARDE] champs rejetés : " + " ; ".join(rejects))
+    if not champs_valides:
+        logger(tache_id, "ERREUR: aucune modification valide après filtrage.")
+        logger(tache_id, "=== TERMINÉ === (aucun champ valide)")
+        raise ValueError("aucun champ valide")
+
+    _cles = ", ".join(sorted(champs_valides.keys()))
+    logger(tache_id, f"Champs à enregistrer : {_cles} · stations : {station_ids}")
+
+    # 2. Lecture de l'état actuel du song (source RadioDJ)
+    try:
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor(pymysql.cursors.DictCursor)
+        cursor.execute(
+            "SELECT s.ID, s.title, s.artist, s.album, g.name AS genre, "
+            "s.isrc, s.year, s.bpm "
+            "FROM radiodb.songs s "
+            "LEFT JOIN radiodb.genre g ON s.id_genre = g.ID "
+            "WHERE s.ID = %s",
+            (song_id,)
+        )
+        song = cursor.fetchone()
+        cursor.close()
+        db.close()
+    except Exception as e:
+        logger(tache_id, f"ERREUR: lecture songs impossible : {e}")
+        raise
+    if not song:
+        logger(tache_id, f"ERREUR: song RadioDJ {song_id} introuvable.")
+        raise ValueError(f"song {song_id} introuvable")
+    logger(tache_id, f"Titre: {song.get('artist')} - {song.get('title')} "
+                     f"(ID {song_id})")
+
+    # FIX 2026.11.28-D — capture des valeurs AVANT l'UPDATE SQL : la
+    # résolution AzuraCast (étape 4) doit chercher les valeurs que porte
+    # ENCORE AzuraCast. Après l'écriture SQL, une recherche sur le NOUVEAU
+    # titre échoue systématiquement (AzuraCast pas encore mis à jour) —
+    # constat recette 28/11 : titre « test » sur song 68799 (tâche #47141),
+    # non_resolu sur les 2 stations alors que le média existe.
+    song_avant = {
+        'artist': song.get('artist') or '',
+        'title': song.get('title') or '',
+        'path': song.get('path') or '',
+    }
+
+    # 3. UPDATE SQL RadioDJ — écriture source D'ABORD (critère n°7)
+    #    HOTFIX 27/11 : le champ « genre » ne passe PAS par la colonne
+    #    générique (songs.genre n'existe pas, MySQL 1054) — résolution
+    #    nom → id_genre via la table genre (pattern 21.3 :
+    #    songs.id_genre → genre.ID / genre.name).
+    #      - nom trouvé dans genre   → UPDATE songs SET id_genre = ID ;
+    #      - nom absent de la table  → genre RadioDJ NON modifié ([INFO]),
+    #        propagation AzuraCast du genre assurée (champ natif) ;
+    #        aucun INSERT dans genre (schéma complet non relevé — cf. CR) ;
+    #      - échec technique du SELECT genre → sql_ok = False + raise
+    #        (critère n°7 strict : rien ne part vers AzuraCast).
+    updates_sql = []         # [(colonne, valeur)]
+    genre_souhaite = None    # nouveau nom de genre (champ genre modifié)
+    for cle, (champ, val) in champs_valides.items():
+        if cle == 'genre' and champ.get('source') == 'radiodj':
+            genre_souhaite = val
+            continue         # traité juste après (résolution nom → id_genre)
+        colonne = champ.get('column')
+        if champ.get('source') != 'radiodj' or not colonne:
+            continue         # ex: commentaires = source azuracast seule
+        actuel = song.get(colonne)
+        if _valeurs_egales(actuel, val):
+            continue         # déjà identique → pas d'UPDATE (idempotent)
+        updates_sql.append((colonne, val))
+
+    sql_ok = True
+    if genre_souhaite is not None:
+        if _valeurs_egales(song.get('genre'), genre_souhaite):
+            logger(tache_id, f"[OK] genre : déjà à jour ({genre_souhaite})")
+        else:
+            try:
+                db = pymysql.connect(**DB_CONFIG)
+                cursor = db.cursor()
+                cursor.execute(
+                    "SELECT ID FROM radiodb.genre WHERE name = %s "
+                    "ORDER BY ID LIMIT 1",
+                    (genre_souhaite,)
+                )
+                ligne_genre = cursor.fetchone()
+                cursor.close()
+                db.close()
+                if ligne_genre and ligne_genre[0]:
+                    updates_sql.append(("id_genre", int(ligne_genre[0])))
+                    logger(tache_id, f"[OK] genre '{genre_souhaite}' résolu "
+                                     f"vers genre.ID {int(ligne_genre[0])}")
+                else:
+                    logger(tache_id, f"[INFO] genre '{genre_souhaite}' absent "
+                                     f"de la table radiodb.genre — genre "
+                                     f"RadioDJ NON modifié (la propagation "
+                                     f"AzuraCast du genre reste assurée ; "
+                                     f"créer le genre dans RadioDJ si besoin).")
+            except Exception as e:
+                sql_ok = False
+                logger(tache_id, f"[ÉCHEC] résolution genre (radiodb.genre) : {e}")
+                logger(tache_id, "RIEN ne sera poussé vers AzuraCast "
+                                 "(critère n°7).")
+                raise
+
+    champs_sql_faits = []
+    if updates_sql:
+        set_sql = ", ".join(f"`{col}` = %s" for col, _ in updates_sql)
+        params_sql = [val for _, val in updates_sql] + [song_id]
+        try:
+            db = pymysql.connect(**DB_CONFIG)
+            cursor = db.cursor()
+            cursor.execute(
+                f"UPDATE radiodb.songs SET {set_sql} WHERE ID = %s",
+                tuple(params_sql)
+            )
+            db.commit()
+            cursor.close()
+            db.close()
+            champs_sql_faits = [("genre" if col == "id_genre" else col)
+                                for col, _ in updates_sql]
+            logger(tache_id, f"[OK] SQL RadioDJ : enregistré "
+                             f"({', '.join(champs_sql_faits)})")
+        except Exception as e:
+            sql_ok = False
+            logger(tache_id, f"[ÉCHEC] SQL RadioDJ : {e}")
+            logger(tache_id, "RIEN ne sera poussé vers AzuraCast "
+                             "(critère n°7).")
+            raise
+    else:
+        logger(tache_id, "[OK] SQL RadioDJ : rien à écrire (valeurs déjà à "
+                         "jour ou champ(s) AzuraCast seul)")
+
+    # 4. Propagation AzuraCast — PUT delta par station (best effort par
+    #    canal ; un échec sur une station n'empêche pas les autres et ne
+    #    remet pas en cause l'écriture SQL).
+    resultats_stations = []
+    for sid in station_ids:
+        res = {"station_id": sid, "statut": None, "media_id": None,
+               "detail": ""}
+        try:
+            api = get_azura_api(sid)
+            if not api:
+                res["statut"] = "erreur_config"
+                res["detail"] = "module azuracast_api indisponible"
+                resultats_stations.append(res)
+                logger(tache_id, f"[ÉCHEC] Station {sid}: {res['detail']}")
+                continue
+
+            media_id = _resoudre_media_id_azura(
+                tache_id, api, song_id, station_id=sid,
+                artist_hint=song_avant['artist'],
+                title_hint=song_avant['title'],
+                path_hint=song_avant['path'])
+            if not media_id:
+                res["statut"] = "non_resolu"
+                resultats_stations.append(res)
+                logger(tache_id, f"[INFO] Station {sid}: média non résolu "
+                                 f"(cache mapping + recherche) — relancer "
+                                 f"l'enregistrement plus tard.")
+                continue
+            res["media_id"] = media_id
+
+            # FIX 2026.11.28-A — lecture OBLIGATOIRE avant écriture :
+            # l'ancienne logique « GET non 200 → PUT sans fusion (best
+            # effort) » est supprimée. Sans GET 200, ni la garde « déjà à
+            # jour » ni la fusion du bloc custom_fields ne sont possibles :
+            # le PUT aurait pu écraser des champs personnalisés non édités
+            # ou viser un média supprimé. GET 404 → re-résolution par
+            # recherche (le cache mapping peut pointer un média supprimé ou
+            # déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7
+            # alors qu'il répondait aux runs du 27/11).
+            def _get_actuel(mid):
+                u, k = _media_url_et_cle(sid, mid)
+                return requests.get(u, headers={"Authorization": f"Bearer {k}"},
+                                    timeout=30)
+
+            rget = None
+            try:
+                rget = _get_actuel(media_id)
+            except requests.RequestException as _re1:
+                logger(tache_id, f"[ATTN] Station {sid}: GET média "
+                                 f"{media_id} indisponible "
+                                 f"({_re1.__class__.__name__})")
+            if rget is not None and rget.status_code == 404:
+                logger(tache_id, f"[ATTN] Station {sid}: média {media_id} "
+                                 f"introuvable (GET 404) — cache mapping "
+                                 f"obsolète ? Re-résolution par recherche.")
+                media_id2 = _resoudre_media_id_azura(
+                    tache_id, api, song_id, station_id=sid,
+                    utiliser_cache=False,
+                    artist_hint=song_avant['artist'],
+                    title_hint=song_avant['title'],
+                    path_hint=song_avant['path'])
+                if media_id2 and int(media_id2) != int(media_id):
+                    logger(tache_id, f"[OK] Station {sid}: média re-résolu "
+                                     f"{media_id2} par recherche — l'ancien "
+                                     f"{media_id} n'existe plus (le cache "
+                                     f"mapping se corrigera au prochain "
+                                     f"sync mapping).")
+                    media_id = int(media_id2)
+                    res["media_id"] = media_id
+                    try:
+                        rget = _get_actuel(media_id)
+                    except requests.RequestException as _re2:
+                        rget = None
+                        logger(tache_id, f"[ATTN] Station {sid}: GET média "
+                                         f"{media_id} indisponible après "
+                                         f"re-résolution "
+                                         f"({_re2.__class__.__name__})")
+                else:
+                    if media_id2:
+                        logger(tache_id, f"[ATTN] Station {sid}: "
+                                         f"re-résolution = même média "
+                                         f"{media_id} mais GET en échec — "
+                                         f"aucun PUT émis.")
+                        rget = None
+                    else:
+                        logger(tache_id, f"[ERREUR] Station {sid}: média "
+                                         f"{media_id} introuvable et "
+                                         f"re-résolution par recherche "
+                                         f"négative — le fichier n'existe "
+                                         f"plus côté AzuraCast "
+                                         f"(supprimé/déplacé ?).")
+                        res["statut"] = "non_resolu"
+                        res["detail"] = (f"média {media_id} introuvable "
+                                         f"(GET 404) et re-résolution par "
+                                         f"recherche négative — fichier "
+                                         f"absent d'AzuraCast ?")
+                        resultats_stations.append(res)
+                        continue
+            if rget is None or rget.status_code != 200:
+                res["statut"] = "echec_get"
+                if rget is not None:
+                    res["detail"] = (f"GET média {media_id}: HTTP "
+                                     f"{rget.status_code}")
+                else:
+                    res["detail"] = f"GET média {media_id} indisponible"
+                logger(tache_id, f"[ÉCHEC] Station {sid}: {res['detail']} — "
+                                 f"aucune modification émise vers AzuraCast "
+                                 f"(lecture obligatoire avant écriture : "
+                                 f"garde « déjà à jour » + fusion "
+                                 f"custom_fields impossibles) — relancer "
+                                 f"l'enregistrement.")
+                resultats_stations.append(res)
+                continue
+            try:
+                actuel_azura = rget.json() or {}
+            except ValueError:
+                res["statut"] = "echec_get"
+                res["detail"] = f"GET média {media_id}: réponse non JSON"
+                logger(tache_id, f"[ÉCHEC] Station {sid}: {res['detail']} — "
+                                 f"aucun PUT émis — relancer.")
+                resultats_stations.append(res)
+                continue
+
+            payload = {}
+            customs_modifies = {}
+            tout_deja_a_jour = True
+            customs_actuels = actuel_azura.get('custom_fields') or {}
+            for cle, (champ, val) in champs_valides.items():
+                az_natif = champ.get('azuracast')
+                az_custom = champ.get('azuracast_custom')
+                if az_natif:
+                    if not _valeurs_egales(actuel_azura.get(az_natif), val):
+                        payload[az_natif] = _cf_pour_put(val)
+                        tout_deja_a_jour = False
+                elif az_custom:
+                    # FIX 2026.11.28-A : delta réel — seuls les champs
+                    # personnalisés réellement différents du GET partent
+                    # dans le PUT (avant : tous les champs du modal, même
+                    # égaux → PUT plus large, conversions int dangereuses).
+                    if not _valeurs_egales(customs_actuels.get(az_custom),
+                                           val):
+                        customs_modifies[az_custom] = val
+                        tout_deja_a_jour = False
+
+            if tout_deja_a_jour:
+                res["statut"] = "deja_a_jour"
+                resultats_stations.append(res)
+                logger(tache_id, f"[OK] Station {sid} (média {media_id}): "
+                                 f"valeurs déjà à jour — aucun PUT émis.")
+                continue
+
+            if customs_modifies:
+                # FIX 2026.11.28-A : bloc reconstruit complet depuis le GET,
+                # TOUTES les valeurs converties en chaînes — l'API AzuraCast
+                # exige ?string (HTTP 500 TypeError
+                # StationMediaCustomField::$value::set() avec un int,
+                # tâche #46969 du 28/11).
+                bloc = {k: _cf_pour_put(v)
+                        for k, v in customs_actuels.items()
+                        if k not in customs_modifies}
+                bloc.update({k: _cf_pour_put(v)
+                             for k, v in customs_modifies.items()})
+                payload['custom_fields'] = bloc
+
+            # FIX 2026.11.28-A : l'URL du PUT est recalculée (le media_id a
+            # pu changer via la re-résolution 404 ci-dessus).
+            url_put, key_put = _media_url_et_cle(sid, media_id)
+            rput = requests.put(url_put,
+                                headers={"Authorization": f"Bearer {key_put}"},
+                                json=payload, timeout=30)
+            if 200 <= rput.status_code < 300:
+                res["statut"] = "ok"
+                logger(tache_id, f"[OK] Station {sid} (média {media_id}): "
+                                 f"propagé (PUT {rput.status_code})")
+            else:
+                res["statut"] = "echec_put"
+                res["detail"] = f"HTTP {rput.status_code}: {rput.text[:180]}"
+                logger(tache_id, f"[ÉCHEC] Station {sid} "
+                                 f"(média {media_id}): PUT "
+                                 f"{rput.status_code} — {rput.text[:180]} — "
+                                 f"relancer l'enregistrement.")
+        except requests.RequestException as _re2:
+            res["statut"] = "echec_reseau"
+            res["detail"] = _re2.__class__.__name__
+            logger(tache_id, f"[ÉCHEC] Station {sid}: réseau "
+                             f"({_re2.__class__.__name__}) — relancer.")
+        except Exception as e:
+            res["statut"] = "echec_put"
+            res["detail"] = f"{type(e).__name__}: {e}"
+            logger(tache_id, f"[ÉCHEC] Station {sid}: {type(e).__name__}: {e}")
+        resultats_stations.append(res)
+
+    # 5. Marqueur final (relu par le dashboard pour l'affichage par canal)
+    nb_ok = sum(1 for r in resultats_stations if r["statut"] == "ok")
+    nb_daj = sum(1 for r in resultats_stations
+                 if r["statut"] == "deja_a_jour")
+    nb_ko = len(resultats_stations) - nb_ok - nb_daj
+    resume = (f"SQL RadioDJ OK"
+              + (f" ({', '.join(champs_sql_faits)})" if champs_sql_faits
+                 else "")
+              + f" ; propagation : {nb_ok} propagée(s), {nb_daj} déjà à jour"
+              + (f", {nb_ko} en échec/non résolue(s)" if nb_ko else ""))
+    logger(tache_id, f"[RÉCAP] {resume}")
+    try:
+        logger(tache_id, "__METADATA_RESULT__" + json.dumps({
+            "sql_ok": sql_ok,
+            "champs_sql": champs_sql_faits,
+            "stations": resultats_stations,
+            "resume": resume,
+        }, ensure_ascii=False, default=str), raw_append=True)
+    except Exception as _e_marker:
+        print(f"[Tâche {tache_id}] Marqueur résultat non écrit: {_e_marker}")
+
+    logger(tache_id, "=== TERMINÉ ===")
 
 
 def executer_suspect_reject(tache_id, parametres):
@@ -6958,6 +7640,11 @@ TYPES_PRIORITE_HAUTE = (
     # Phase 21.3 — tâches interactives de l'onglet Rotation éditoriale :
     # l'utilisateur attend devant le dashboard → priorité 1 (GF1).
     'ROTATION_PREVIEW', 'ROTATION_EXECUTE', 'MAPPING_BOOTSTRAP',
+    # 21.7 P2 (28/11, lot 28-D) — l'utilisateur attend devant le modal
+    # d'édition : METADATA_UPDATE passe dès la libération du worker au
+    # lieu d'attendre derrière les tâches auto (recette : 49 s en file,
+    # tâche #47141).
+    'METADATA_UPDATE',
 )
 # Crons lourds / analytics déclenchés automatiquement → traités en dernier.
 # Surchargable via config.json "automation"."priorite_fond" (liste de types).
@@ -9975,7 +10662,8 @@ def main():
                 "    'ROTATION_EXECUTE', "  # Phase 21.3 — rotation validée (soft par défaut)
                 "    'MAPPING_BOOTSTRAP', "  # Phase 21.3 — remplissage cache mapping_radiodj_azura
                 "    'SYNCHRO_DIFFUSION', "  # T2 2026.11.22-A — compteurs RadioDJ depuis history AzuraCast
-                "    'AUTO_PURGE_RETIRED') "  # Lot 21.4-a — auto-purge soft RETIRED > seuil
+                "    'AUTO_PURGE_RETIRED', "  # Lot 21.4-a — auto-purge soft RETIRED > seuil
+                "    'METADATA_UPDATE') "  # 21.7 P2 — modal édition média (SQL puis PUT delta)
                 # Phase 19.1 — A1 : respecter date_planifiee pour les tâches différées
                 # (IMPORT_M3U_RETRY programmé 60s plus tard). Les tâches sans date_planifiee
                 # sont immédiatement éligibles (comportement historique préservé).
@@ -10102,6 +10790,10 @@ def main():
                     elif type_action == 'SYNCHRO_DIFFUSION':
                         # T2 2026.11.22-A — compteurs RadioDJ depuis history AzuraCast
                         executer_synchro_diffusion(tache_id, parametres)
+                    elif type_action == 'METADATA_UPDATE':
+                        # 21.7 P2 — modal édition média (SQL songs puis
+                        # PUT AzuraCast delta, statuts par canal)
+                        executer_metadonnees_update(tache_id, parametres)
                     else:
                         executer_copie(tache_id, parametres)
                 except Exception as exc:

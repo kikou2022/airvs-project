@@ -40,6 +40,7 @@ from blueprints.programmation import programmation_bp
 from blueprints.taches import taches_bp
 from blueprints.pipeline_import import pipeline_import_bp, _assurer_schema_browse_roots
 from blueprints.rotation import rotation_bp  # Phase 21.3 — onglet Rotation éditoriale
+from blueprints.metadonnees import metadonnees_bp  # 21.7 P2 — onglet Métadonnées
 
 
 app = Flask(__name__)
@@ -109,6 +110,7 @@ app.register_blueprint(programmation_bp)
 app.register_blueprint(taches_bp)
 app.register_blueprint(pipeline_import_bp)
 app.register_blueprint(rotation_bp)  # Phase 21.3 — Rotation éditoriale
+app.register_blueprint(metadonnees_bp)  # 21.7 P2 — Métadonnées (modal édition)
 
 
 # ─── Thread worker (sync MP3 en arrière-plan) ─────────────────────────
@@ -168,7 +170,7 @@ if __name__ == '__main__':
         print(f"  ⚠ Nettoyage Shazam : {e}")
 
     print()
-    print(f"  12 Blueprints enregistrés")
+    print(f"  14 Blueprints enregistrés")
     print(f"  Dashboard accessible sur http://0.0.0.0:5000")
     print("=" * 50)
 

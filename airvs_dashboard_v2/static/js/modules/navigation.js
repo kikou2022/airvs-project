@@ -20,7 +20,7 @@
         'nav-accueil',
         'nav-explorateur','nav-pool','nav-atelier','nav-import',
         'nav-couleur','nav-grille-editoriale','nav-maintenance',
-        'nav-audience','nav-piges','nav-rotation'
+        'nav-audience','nav-piges','nav-rotation','nav-metadonnees'
     ];
     function activateSection(targetSelector, triggerBtnId) {
         // Hide ALL 9 main panes by ID — works regardless of DOM nesting

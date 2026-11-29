@@ -697,6 +697,12 @@
             </button>
         </li>
         <li>
+            <button class="sb-link" id="nav-metadonnees-tab"
+                    data-target="#nav-metadonnees" type="button">
+                ✏️ Métadonnées
+            </button>
+        </li>
+        <li>
             <button class="sb-link" id="nav-pool-tab"
                     data-target="#nav-pool" type="button">
                 🗂️ Pool Intervenants
@@ -4619,7 +4625,94 @@
         <!-- ROTATION EDITORIALE (Phase 21.3)   -->
         <!-- Contenu construit par rotation.js  -->
         <!-- ════════════════════════════════════ -->
-            <div class="tab-pane fade" id="nav-rotation" role="tabpanel"
+            <!-- ════════════════════════════════════════════════════════════════
+     21.7 P2 — Onglet Métadonnées (modal d'édition média)
+     Formulaire du modal construit dynamiquement par metadonnees.js depuis
+     MEDIA_FIELDS (/api/metadonnees/champs). Enregistrement = tâche worker
+     METADATA_UPDATE (SQL RadioDJ puis PUT AzuraCast delta, statuts par
+     canal). L'onglet « Fichier » (renommage R5) arrive en P3.
+     ════════════════════════════════════════════════════════════════ -->
+<div class="tab-pane fade" id="nav-metadonnees" role="tabpanel"
+     aria-labelledby="nav-metadonnees-tab">
+    <style>
+        /* ── 21.7 P2 — styles locaux Métadonnées (portée #nav-metadonnees,
+           compatible thème clair/sombre via body.airvs-theme-dark) ── */
+        #nav-metadonnees .meta-result li.text-success { color: #22c55e; }
+        #nav-metadonnees .meta-result li.text-danger { color: #dc3545; }
+        #nav-metadonnees .meta-result li.text-warning { color: #fd7e14; }
+        #nav-metadonnees .meta-result li.text-info { color: #0dcaf0; }
+        body.airvs-theme-dark #nav-metadonnees .meta-result li.text-success { color: #4ade80; }
+    </style>
+
+    <h4>✏️ Métadonnées — édition d'un titre</h4>
+    <p class="text-muted small">
+        RadioDJ est la source (titre, artiste, album, genre, ISRC, année, BPM) ;
+        « Commentaires » vit côté AzuraCast uniquement. À l'enregistrement, une
+        tâche worker écrit RadioDJ puis propage vers AzuraCast (stations 6/7),
+        avec statut par canal. La colonne interne <code>comments</code> (badge
+        AzuraCast) n'est jamais modifiée. Chantier 21.7 — phase P2.
+    </p>
+
+    <div class="row g-2 align-items-center mb-3">
+        <div class="col-md-7">
+            <input type="search" id="meta-recherche" class="form-control"
+                   placeholder="Artiste ou titre (2 caractères minimum)…"
+                   autocomplete="off">
+        </div>
+        <div class="col-md-5 d-flex gap-2 align-items-center">
+            <button id="meta-btn-recherche" class="btn btn-primary"
+                    type="button">🔍 Rechercher</button>
+            <span id="meta-recherche-status" class="small text-muted"></span>
+        </div>
+    </div>
+
+    <div class="card dashboard-card">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+                <thead>
+                    <tr><th>ID</th><th>Artiste</th><th>Titre</th><th>Album</th>
+                        <th>Année</th><th>BPM</th><th>ISRC</th><th></th></tr>
+                </thead>
+                <tbody id="meta-tbody">
+                    <tr><td colspan="8" class="text-muted p-3">Saisissez un
+                        critère de recherche puis cliquez sur « Éditer ».</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Modal d'édition (21.7 P2 — onglet Métadonnées ; onglet « Fichier » en P3) -->
+    <div class="modal fade" id="metadonneesEditModal" tabindex="-1"
+         aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="meta-modal-titre">
+                        Édition des métadonnées</h5>
+                    <button type="button" class="btn-close"
+                            data-bs-dismiss="modal" aria-label="Fermer"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="meta-modal-entete" class="small mb-1"></div>
+                    <div id="meta-modal-technique"
+                         class="small text-muted mb-2"></div>
+                    <div id="meta-modal-stations" class="mb-3"></div>
+                    <form id="meta-form" autocomplete="off"></form>
+                    <div id="meta-modal-resultat" class="meta-result mt-3"
+                         style="display:none"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                            data-bs-dismiss="modal">Fermer</button>
+                    <button type="button" class="btn btn-primary"
+                            id="meta-btn-enregistrer">Mettre à jour</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="tab-pane fade" id="nav-rotation" role="tabpanel"
                  aria-labelledby="nav-rotation-tab">
                 <style>
                     /* ── Phase 21.3 — styles locaux Rotation éditoriale ──
@@ -5721,7 +5814,7 @@
 <!-- SIDEBAR JS (manual navigation — Bootstrap Tab can't cross DOM branches) -->
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
-<script src="/static/js/modules/navigation.js?v=3"></script>
+<script src="/static/js/modules/navigation.js?v=4"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->
@@ -5743,6 +5836,7 @@
 <!-- Phase 20.1 : Topbar antenne live (poll /api/nowplaying/<sid>, horloge, thème) -->
 <script src="/static/js/modules/dashboard-header.js?v=3"></script>
 <script src="/static/js/modules/rotation.js?v=2"></script>
+<script src="/static/js/modules/metadonnees.js?v=3"></script>
 <script src="/static/js/modules/accueil.js?v=1"></script>
 <!-- Modules extraits : utils.js, grille-editoriale.js, navigation.js, shazam-animateurs.js, pont-player.js, stats-audience.js, sync-azuracast.js, couleur.js, pool-tiers.js, piges-podcasts.js, dashboard-header.js -->
 <!-- ══════════════════════════════════════════════════ -->

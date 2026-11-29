@@ -1,6 +1,7 @@
 #!/bin/bash
 # ════════════════════════════════════════════════════════════════════════════════
 # Déploiement du Dashboard AIRVS vers Windows (port 5000)
+# Version : 2026.11.27-A — alignement 21.7 P2 (blueprints/metadonnees.py + metadonnees.js)
 # ════════════════════════════════════════════════════════════════════════════════
 # Workflow :
 #   1. Source : dossier courant (ce script doit être à la racine de l'app)
@@ -27,11 +28,22 @@
 #   - static/js/modules/azura_flags.js      (NOUVEAU helper JS, copié automatiquement par static/* récursif)
 #   - index.html           (include <script src="/static/js/modules/azura_flags.js">)
 #
+# 21.7 P2 — Onglet « Métadonnées » (lot 2026.11.26-G, nov. 2026) :
+#   - blueprints/metadonnees.py         (NOUVEAU — 5 endpoints /api/metadonnees/*)
+#   - static/js/modules/metadonnees.js  (NOUVEAU — modal dynamique MEDIA_FIELDS, ?v=1,
+#                                         copié automatiquement par static/* récursif)
+#   - static/js/modules/navigation.js   (v4 — onglet Bibliothèque, idem)
+#   - app.py                            (import + register metadonnees_bp — 14 blueprints)
+#   - index.html                        (onglet + pane + modal dynamique)
+#
+#   ATTENTION : app.py (lot 26-G) importe le blueprint en direct
+#   (from blueprints.metadonnees import metadonnees_bp) — si le fichier manque
+#   côté Windows, le dashboard NE DÉMARRE PLUS (ImportError). D'où l'ajout à
+#   BLUEPRINT_FILES : copie + vérification MD5 + backup automatiques.
+#
 # Phases futures (à activer quand implémentées) :
-#   - blueprints/rotation.py            (Phase 9+ : onglet Rotation éditoriale)
-#   - blueprints/audit_doublons.py      (Phase 13+ : onglet Audit éditorial)
-#   - static/js/modules/rotation.js     (Phase 9+ : UI rotation)
-#   - static/js/modules/audit_doublons.js (Phase 13+ : UI audit)
+#   - blueprints/audit_doublons.py      (21.5 : onglet Audit éditorial)
+#   - static/js/modules/audit_doublons.js (21.5 : UI audit)
 # ════════════════════════════════════════════════════════════════════════════════
 
 set -u
@@ -67,9 +79,12 @@ BLUEPRINT_FILES=(
     "blueprints/programmation.py"
     "blueprints/taches.py"
     "blueprints/pipeline_import.py"
-    # ─── Phase 9+ (Rotation éditoriale) — à décommenter quand implémentée ───
+    # ─── Rotation éditoriale (implémentée — 21.3) ──────────────────────────
     "blueprints/rotation.py"
-    # ─── Phase 13+ (Audit doublons) — à décommenter quand implémentée ──────
+    # ─── 21.7 P2 (onglet Métadonnées, lot 2026.11.26-G) — NOUVEAU et OBLIGATOIRE :
+    # ─── app.py fait un import direct ; sans ce fichier le dashboard ne démarre pas
+    "blueprints/metadonnees.py"
+    # ─── 21.5 (Audit doublons) — à décommenter quand implémentée ──────────
     # "blueprints/audit_doublons.py"
 )
 
@@ -440,23 +455,30 @@ done
 echo ""
 
 # ══════════════════════════════════════════════════════════════════════════════
-# ÉTAPE 8 : Vérification cache-buster JS (grille-editoriale.js)
+# ÉTAPE 8 : Vérification cache-buster JS (grille-editoriale.js, metadonnees.js)
 # ══════════════════════════════════════════════════════════════════════════════
-echo "── Vérification cache-buster grille-editoriale.js ──"
+echo "── Vérification cache-buster JS ──"
 DEPLOYED_HTML="${DEST_DIR}templates/index.html"
 if [ -f "$DEPLOYED_HTML" ]; then
-    # Extraire le paramètre ?v= de la ligne de chargement du module grille-editoriale.js
-    CACHE_V=$(grep -oP 'grille-editoriale\.js\?v=\K[0-9]+' "$DEPLOYED_HTML" 2>/dev/null || echo '')
-    if [ -n "$CACHE_V" ]; then
-        echo "  ${GREEN}✅${NC} Cache-buster détecté : ?v=${CACHE_V}"
-        if [ "$CACHE_V" -lt 3 ]; then
-            echo "  ${YELLOW}⚠${NC}  Le cache-buster est ?v=${CACHE_V} (< 3)."
-            echo "  ${YELLOW}⚠${NC}  Les navigateurs peuvent servir une version obsolète du JS !"
-            echo "  ${YELLOW}⚠${NC}  → Incrémenter ?v= dans index.html avant déploiement."
+    # Contrôle générique : extraire le ?v= d'un module JS chargé par index.html
+    check_cache_buster() {
+        local JS_NAME="$1"
+        local MIN_V="$2"
+        local CACHE_V
+        CACHE_V=$(grep -oP "${JS_NAME//./\\.}\\?v=\K[0-9]+" "$DEPLOYED_HTML" 2>/dev/null || echo '')
+        if [ -n "$CACHE_V" ]; then
+            echo "  ${GREEN}✅${NC} Cache-buster ${JS_NAME} : ?v=${CACHE_V}"
+            if [ "$CACHE_V" -lt "$MIN_V" ]; then
+                echo "  ${YELLOW}⚠${NC}  ${JS_NAME} : cache-buster ?v=${CACHE_V} (< ${MIN_V})."
+                echo "  ${YELLOW}⚠${NC}  Les navigateurs peuvent servir une version obsolète du JS !"
+                echo "  ${YELLOW}⚠${NC}  → Incrémenter ?v= dans index.html avant déploiement."
+            fi
+        else
+            echo "  ${YELLOW}⚠${NC}  Aucun cache-buster ?v= détecté pour ${JS_NAME}"
         fi
-    else
-        echo "  ${YELLOW}⚠${NC}  Aucun cache-buster ?v= détecté pour grille-editoriale.js"
-    fi
+    }
+    check_cache_buster "grille-editoriale.js" 3
+    check_cache_buster "metadonnees.js" 1
 else
     warn "templates/index.html" "non trouvé côté Windows"
 fi
@@ -531,3 +553,8 @@ echo "${BOLD}📦 Fichiers grille éditoriale (hotfix sept. 2026) :${NC}"
 echo "   ${CYAN}•${NC} templates/index.html          (modale versions, undo, ?v=3)"
 echo "   ${CYAN}•${NC} static/js/modules/grille-editoriale.js (renommer/dupliquer/supprimer, undo)"
 echo "   ${CYAN}•${NC} blueprints/grille.py           (endpoints /desactiver, /dupliquer, /renommer)"
+echo ""
+echo "${BOLD}📦 Fichiers onglet Métadonnées (21.7 P2 — lot 2026.11.26-G) :${NC}"
+echo "   ${CYAN}•${NC} blueprints/metadonnees.py          (5 endpoints /api/metadonnees/*)"
+echo "   ${CYAN}•${NC} static/js/modules/metadonnees.js   (modal dynamique MEDIA_FIELDS, ?v=1)"
+echo "   ${CYAN}•${NC} static/js/modules/navigation.js    (v4 — onglet Bibliothèque)"
