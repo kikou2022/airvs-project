@@ -4,10 +4,11 @@
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
 > **Mis à jour** : 30/11/2026 soir (lot **2026.11.30-A** : boutons R2/R4/R5
 > dans le panneau d'action Programmation + hotfix info-bulles Explorateur
-> + **réalignement** liste blanche worker + fix `s.path` — **patchs 0001+0002
+> + **réalignement** liste blanche worker + fix `s.path` — **patchs 0001→0003
 > appliqués proprement sur la pige, tests hors-ligne 30/30 PASS ; reste
-> déploiement + recette a→g puis push** ; protocole des livraisons GRAVÉ :
-> `PROTOCOLE_LIVRAISONS.md` à la racine)
+> déploiement + recette a→g puis push** ; protocole des livraisons GRAVÉ
+> puis **RECALKÉ sur l'architecture réelle** : la repo = dossier de
+> production du worker — `PROTOCOLE_LIVRAISONS.md` à la racine)
 > · **Base git** : `2082a13` = dernier commit poussé sur GitHub au 29/11 ·
 > Rédaction : session agent IA
 
@@ -161,28 +162,44 @@ maintenant sur un clone propre).
   commit poussé sur GitHub » (ex. ici `2082a13`, origin/main au 29/11) —
   pas de SHA nu sans traduction.
 
-### 6. État d'application du lot au 30/11 soir (retour pige)
+### 6. État d'application au 30/11 soir + MISE AU POINT ARCHITECTURE (retour pige)
 
-- `git am` 0001 puis 0002 : **sorties propres, aucun conflit** ; la repo
-  pige est à jour (preuve : tests hors-ligne ci-dessous, qui lisent les
-  fichiers du dépôt).
+- `git am` 0001, 0002 puis 0003 (protocole gravé) : **sorties propres,
+  aucun conflit** ; `test_hotfix_e.py` restauré (`git restore`, suppression
+  non voulue).
 - **Tests hors-ligne 30/30 PASS** (`test_lot_2130.py`, depuis
   SAS_DE_VERIFICATION) : contrôles de source E1→E11, route batch F1→F6,
   exécuteur batch G1→G9.
-- `test_hotfix_e.py` apparaît **supprimé localement** sur la pige (« D » au
-  checkout) — suppression non commitée du working tree ; à restaurer si non
-  voulue (`git restore test_hotfix_e.py`), sinon à consigner. Sans effet
-  sur les patchs (aucun ne touche ce fichier).
-- **Leçon d'application** : le contrôle préalable du worker (CR §3) vise le
-  **fichier DÉPLOYÉ** (dossier d'exécution du service sur la pige), pas le
-  clone git — le grep lancé depuis `dashboard/` ne pouvait pas trouver
-  `worker_ubuntu.py`. Localiser le dossier d'exécution par
-  `pgrep -af worker_ubuntu` puis greper le chemin trouvé, **avant tout
-  redémarrage** du worker déployé (non bloquant : le lot règle le problème
-  dans les deux cas).
-- **Reste à faire** : déploiement Windows-39 depuis la repo (script deploy)
-+ recopie worker vers son dossier d'exécution + redémarrages + recette a→g,
-puis **push unique** (le protocole gravé part avec le lot).
+- **MISE AU POINT ARCHITECTURE DE L'EXPLOITANT (30/11, gravée au
+  protocole §1)** : la repo `~/Documents/Projets_2026/Projet_AIRVS/dashboard/`
+  sur la pige (.17) **EST le dossier de production du worker** — le service
+  exécute **en place** `airvs_worker/worker_ubuntu.py` depuis la repo
+  (preuve exploitant : `pgrep -af worker_ubuntu` → PID 63565,
+  `/usr/bin/python3` + chemin de la repo) ; `airvs_dashboard_v2/` est
+  déployée vers Windows-39 (.39) par `deploy_dashboard_vers_windows.sh` ;
+  `airvs_mirror`, `programmes-vps`, `scripts_monitoring` vivent aussi dans
+  la repo. **Aucun dossier de production parallèle, aucune recopie du
+  worker** : après `git am`, il ne demande qu'un redémarrage. C'était le
+  choix de l'exploitant depuis l'origine du dépôt git (éviter les erreurs
+  de copies successives).
+- **Leçon CORRIGÉE** (remplace la leçon initiale de ce §6, fausse) : il
+  n'existe **pas** de « dossier d'exécution séparé » ; le grep initial
+  échouait simplement parce qu'il était lancé depuis la racine du dépôt
+  alors que le fichier est dans le sous-dossier `airvs_worker/`. Le
+  protocole a été recalé le soir même (patch suivant dans la série) — les
+  agents ne rédigent plus d'instructions de déploiement sans reprendre le
+  protocole §1 mot pour mot.
+- **Contrôle whitelist fait** (après patchs) : `grep -c` = **11 lignes**
+  sur `airvs_worker/worker_ubuntu.py` (≥ 3 attendu) → l'après est sain
+  (réalignement + exécuteurs + dispatch). L'état d'AVANT (28/11→30/11)
+  reste indéterminé — non bloquant : le lot règle le problème dans tous
+  les cas, et un éventuel stock de tâches « en attente » sera drainé au
+  redémarrage du worker réaligné.
+- **Reste à faire** : redémarrage du worker (badge « Worker: 2026.11.30-A »),
+  `deploy_dashboard_vers_windows.sh` + redémarrage Flask sur Windows-39,
+  recette a→g, puis **push unique** (le protocole recalé part avec le lot).
+  **Les lots futurs ne contiennent plus de `fichiers_a_deployer/`**
+  (protocole §2).
 
 ## Étape précédente 1 — Réparation 68799 : SANS OBJET (décision 30/11)
 
