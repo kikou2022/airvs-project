@@ -2,10 +2,12 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour** : 30/11/2026 (lot **2026.11.30-A** : boutons R2/R4/R5
+> **Mis à jour** : 30/11/2026 soir (lot **2026.11.30-A** : boutons R2/R4/R5
 > dans le panneau d'action Programmation + hotfix info-bulles Explorateur
-> + **réalignement** liste blanche worker + fix `s.path` — 2 commits
-> poussés par l'exploitant : feat puis docs(cr), cf. patchs de la série)
+> + **réalignement** liste blanche worker + fix `s.path` — **patchs 0001+0002
+> appliqués proprement sur la pige, tests hors-ligne 30/30 PASS ; reste
+> déploiement + recette a→g puis push** ; protocole des livraisons GRAVÉ :
+> `PROTOCOLE_LIVRAISONS.md` à la racine)
 > · **Base git** : `2082a13` = dernier commit poussé sur GitHub au 29/11 ·
 > Rédaction : session agent IA
 
@@ -158,6 +160,29 @@ maintenant sur un clone propre).
 - **Référence de base toujours citée en clair** : SHA + date + « dernier
   commit poussé sur GitHub » (ex. ici `2082a13`, origin/main au 29/11) —
   pas de SHA nu sans traduction.
+
+### 6. État d'application du lot au 30/11 soir (retour pige)
+
+- `git am` 0001 puis 0002 : **sorties propres, aucun conflit** ; la repo
+  pige est à jour (preuve : tests hors-ligne ci-dessous, qui lisent les
+  fichiers du dépôt).
+- **Tests hors-ligne 30/30 PASS** (`test_lot_2130.py`, depuis
+  SAS_DE_VERIFICATION) : contrôles de source E1→E11, route batch F1→F6,
+  exécuteur batch G1→G9.
+- `test_hotfix_e.py` apparaît **supprimé localement** sur la pige (« D » au
+  checkout) — suppression non commitée du working tree ; à restaurer si non
+  voulue (`git restore test_hotfix_e.py`), sinon à consigner. Sans effet
+  sur les patchs (aucun ne touche ce fichier).
+- **Leçon d'application** : le contrôle préalable du worker (CR §3) vise le
+  **fichier DÉPLOYÉ** (dossier d'exécution du service sur la pige), pas le
+  clone git — le grep lancé depuis `dashboard/` ne pouvait pas trouver
+  `worker_ubuntu.py`. Localiser le dossier d'exécution par
+  `pgrep -af worker_ubuntu` puis greper le chemin trouvé, **avant tout
+  redémarrage** du worker déployé (non bloquant : le lot règle le problème
+  dans les deux cas).
+- **Reste à faire** : déploiement Windows-39 depuis la repo (script deploy)
++ recopie worker vers son dossier d'exécution + redémarrages + recette a→g,
+puis **push unique** (le protocole gravé part avec le lot).
 
 ## Étape précédente 1 — Réparation 68799 : SANS OBJET (décision 30/11)
 
