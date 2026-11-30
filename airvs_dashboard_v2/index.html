@@ -1742,14 +1742,16 @@
                              btn_action_copier, btn_action_ajouter_playlist, btn_action_copier_et_playlist,
                              action_new_playlist_*, retire_playlist_area, etc.) sont préservés. -->
                         <div class="d-flex gap-2 mb-3">
-                            <button class="btn btn-success btn-sm" onclick="showActionPanel('copier')">🚀 Copier</button>
-                            <button class="btn btn-primary btn-sm" onclick="showActionPanel('ajouter')">➕ Ajouter PLS</button>
-                            <button class="btn btn-warning btn-sm" onclick="showActionPanel('retirer')">➖ Retirer PLS</button>
-                            <button class="btn btn-danger btn-sm" onclick="showActionPanel('supprimer')">🗑️ Supprimer</button>
+                            <!-- Hotfix 2026.11.30-A — info-bulles absentes (constat exploitant 30/11 :
+                                 les 7 boutons du panneau n'avaient aucun attribut title). -->
+                            <button class="btn btn-success btn-sm" title="Copier le fichier du titre vers AzuraCast (dossier cible au choix)" onclick="showActionPanel('copier')">🚀 Copier</button>
+                            <button class="btn btn-primary btn-sm" title="Ajouter le titre à une ou plusieurs playlists AzuraCast" onclick="showActionPanel('ajouter')">➕ Ajouter PLS</button>
+                            <button class="btn btn-warning btn-sm" title="Retirer le titre d'une playlist AzuraCast (le fichier reste dans AzuraCast)" onclick="showActionPanel('retirer')">➖ Retirer PLS</button>
+                            <button class="btn btn-danger btn-sm" title="Supprimer définitivement le titre d'AzuraCast (double confirmation)" onclick="showActionPanel('supprimer')">🗑️ Supprimer</button>
                             <!-- Lot 21.2 — opérations retour complémentaires (R2/R4/R5) -->
-                            <button class="btn btn-info btn-sm" onclick="showActionPanel('deplacer')">↔ Déplacer PLS</button>
-                            <button class="btn btn-secondary btn-sm" onclick="showActionPanel('vider'); chargerPlaylistsStationAzura('vider_playlist_select')">🧹 Vider PLS</button>
-                            <button class="btn btn-outline-secondary btn-sm" onclick="showActionPanel('renommer')">📁 Renommer fichier</button>
+                            <button class="btn btn-info btn-sm" title="Déplacer le titre d'une playlist AzuraCast à une autre (le fichier n'est ni supprimé ni dupliqué)" onclick="showActionPanel('deplacer')">↔ Déplacer PLS</button>
+                            <button class="btn btn-secondary btn-sm" title="Vider tout le contenu d'une playlist AzuraCast (double confirmation)" onclick="showActionPanel('vider'); chargerPlaylistsStationAzura('vider_playlist_select')">🧹 Vider PLS</button>
+                            <button class="btn btn-outline-secondary btn-sm" title="Renommer/déplacer le fichier du titre dans l'arborescence AzuraCast" onclick="showActionPanel('renommer')">📁 Renommer fichier</button>
                         </div>
     
                         <div id="action_dynamic_panel">
@@ -3362,6 +3364,24 @@
                                             title="Afficher le panneau « Supprimer définitivement d'AzuraCast » (double confirmation)"
                                             disabled
                                             onclick="showPanel('supprimer')">🗑️ Supprimer</button>
+                                    <!-- Lot 2026.11.30-A — opérations retour R2/R4/R5 contextuelles à la
+                                         sélection (décision exploitant 30/11, la colonne statut AzuraCast
+                                         de la prévisualisation porte l'information « déjà dans AzuraCast ») :
+                                         Déplacer = titres cochés déjà dans AzuraCast ; Vider = playlist
+                                         entière (indépendant de la sélection) ; Renommer = exactement
+                                         1 titre coché (décision exploitant : renommage multiple risqué). -->
+                                    <button type="button" class="btn btn-info btn-sm" id="btn_sticky_deplacer"
+                                            title="Afficher le panneau « Déplacer les titres cochés » (playlist source → cible)"
+                                            disabled
+                                            onclick="showPanel('deplacer')">↔ Déplacer PLS</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_sticky_vider"
+                                            title="Afficher le panneau « Vider une playlist AzuraCast » (double confirmation)"
+                                            disabled
+                                            onclick="showPanel('vider')">🧹 Vider PLS</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn_sticky_renommer"
+                                            title="Afficher le panneau « Renommer le fichier AzuraCast » — sélectionner exactement 1 titre"
+                                            disabled
+                                            onclick="showPanel('renommer')">📁 Renommer fichier</button>
                                     <small class="ms-auto" id="push_count" style="color:#cbd5e1;">0 fichier(s)</small>
                                 </div>
                             <!-- ═══ Panneau dynamique (refactoring UI unifié V3 + Phase 17 + Phase 18/V5) ═══
@@ -3536,6 +3556,116 @@
                                         🗑️ Supprimer définitivement ces <span data-count-supprimer>0</span> fichier(s)
                                     </button>
                                     <div id="push_supprimer_result" class="mt-2"></div>
+                                </div>
+
+                                <!-- PANNEAU : Déplacer PLS (lot 2026.11.30-A — R2 contextuel à la sélection).
+                                     Source/cible = playlists de la station push (cache SQL) ; les titres
+                                     cochés absents de la playlist source sont ignorés par le worker
+                                     ([INFO] + récapitulatif). UNE seule tâche AZURA_MOVE_MEDIA_BATCH pour
+                                     toute la sélection (pattern Phase 2 retrait batch). -->
+                                <div class="dynamic-panel" id="panel-deplacer">
+                                    <div class="alert alert-info py-2 small mb-2">
+                                        <strong>Déplacer les titres cochés d'une playlist à une autre.</strong>
+                                        Le fichier n'est ni supprimé ni dupliqué : il quitte la playlist source
+                                        et rejoint la playlist cible. Les titres absents de la playlist source
+                                        sont ignorés. RadioDJ n'est <strong>pas affecté</strong>.
+                                    </div>
+                                    <div class="border rounded p-2 mb-2" id="push_move_selection"
+                                         style="max-height: 110px; overflow-y: auto; background: #f8fbff;">
+                                        <span class="text-muted small">Cliquez sur « ↔ Déplacer PLS » pour afficher la sélection.</span>
+                                    </div>
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-5">
+                                            <label class="form-label small fw-bold">Playlist source :</label>
+                                            <div class="d-flex gap-1">
+                                                <select class="form-select form-select-sm" id="push_move_source_select"
+                                                        onchange="majBoutonMoveGo()">
+                                                    <option value="">⏳ Chargement…</option>
+                                                </select>
+                                                <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap"
+                                                        title="Recharger les playlists de la station"
+                                                        onclick="chargerPlaylistsStationPush('push_move_source_select')">⟳</button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-5">
+                                            <label class="form-label small fw-bold">Playlist cible :</label>
+                                            <div class="d-flex gap-1">
+                                                <select class="form-select form-select-sm" id="push_move_target_select"
+                                                        onchange="majBoutonMoveGo()">
+                                                    <option value="">⏳ Chargement…</option>
+                                                </select>
+                                                <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap"
+                                                        title="Recharger les playlists de la station"
+                                                        onclick="chargerPlaylistsStationPush('push_move_target_select')">⟳</button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-2">
+                                            <button type="button" class="btn btn-info btn-sm w-100" id="btn_push_move_go" disabled
+                                                    onclick="deplacerSelectionPlaylistAzura()">↔ Déplacer</button>
+                                        </div>
+                                    </div>
+                                    <div id="push_move_result" class="mt-2"></div>
+                                </div>
+
+                                <!-- PANNEAU : Vider PLS (lot 2026.11.30-A — R4, indépendant de la sélection :
+                                     une playlist entière est vidée). Double confirmation par 2 confirm(),
+                                     même contrat que le panneau Explorateur ; route et tâche identiques. -->
+                                <div class="dynamic-panel" id="panel-vider">
+                                    <div class="alert alert-warning py-2 small mb-2">
+                                        <strong>Vider une playlist AzuraCast.</strong> Retire <strong>TOUS les
+                                        titres</strong> de la playlist choisie (les fichiers restent dans
+                                        AzuraCast, la playlist n'est pas supprimée). Un resync des flags AZURA
+                                        est enchaîné automatiquement par le worker. RadioDJ n'est
+                                        <strong>pas affecté</strong>.
+                                    </div>
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-7">
+                                            <label class="form-label small fw-bold">Playlist à vider :</label>
+                                            <select class="form-select form-select-sm" id="push_vider_playlist_select">
+                                                <option value="">-- Charger les playlists --</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-2">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm w-100"
+                                                    title="Recharger les playlists de la station"
+                                                    onclick="chargerPlaylistsStationPush('push_vider_playlist_select')">⟳ Recharger</button>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button type="button" class="btn btn-danger btn-sm w-100"
+                                                    onclick="viderPlaylistAzuraPush()">🧹 Vider cette playlist</button>
+                                        </div>
+                                    </div>
+                                    <div id="push_vider_result" class="mt-2"></div>
+                                </div>
+
+                                <!-- PANNEAU : Renommer fichier (lot 2026.11.30-A — R5, exactement 1 titre
+                                     coché déjà dans AzuraCast). Le bouton sticky n'est actif qu'avec 1 seul
+                                     titre (décision exploitant 30/11 : renommage multiple = risqué, interdit). -->
+                                <div class="dynamic-panel" id="panel-renommer">
+                                    <div class="alert alert-info py-2 small mb-2">
+                                        <strong>Renommer / déplacer le fichier dans l'arborescence AzuraCast</strong>
+                                        — 1 seul titre à la fois. Chemin cible <strong>complet</strong> relatif à la
+                                        racine média de la station (ex : <code>CHRONIQUES/MERCREDI/titre.mp3</code>).
+                                        Le cache de mapping est mis à jour automatiquement par le worker.
+                                        RadioDJ n'est <strong>pas affecté</strong>.
+                                    </div>
+                                    <div class="border rounded p-2 mb-2" id="push_renommer_selection" style="background: #f8fbff;">
+                                        <span class="text-muted small">Cliquez sur « 📁 Renommer fichier » pour afficher le titre coché.</span>
+                                    </div>
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-8">
+                                            <label class="form-label small fw-bold">Chemin cible :</label>
+                                            <input type="text" class="form-control form-control-sm"
+                                                   id="push_renommer_chemin_cible"
+                                                   placeholder="ex: CHRONIQUES/MERCREDI/titre.mp3">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <button type="button" class="btn btn-secondary btn-sm w-100"
+                                                    id="btn_push_renommer_go" disabled
+                                                    onclick="renommerFichierAzuraPush()">📁 Renommer / déplacer</button>
+                                        </div>
+                                    </div>
+                                    <div id="push_renommer_result" class="mt-2"></div>
                                 </div>
                             </div>
                         </div>

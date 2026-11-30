@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.11.28-A"  # FIX 2026.11.28-D (lot 28-D) : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.11.30-A"  # FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -3461,6 +3461,288 @@ def executer_azura_move_media(tache_id, parametres):
         logger(tache_id, "=== TERMINÉ === (erreur)")
 
 
+def executer_azura_move_media_batch(tache_id, parametres):
+    """
+    Lot 2026.11.30-A — Déplace plusieurs médias d'une playlist AzuraCast à
+    une autre en une seule tâche (panneau Programmation — décision exploitant
+    30/11). Miroir du retrait batch (Phase 2) pour l'opération R2 du lot 21.2.
+
+    Parametres attendus :
+      - song_ids:         liste d'IDs RadioDJ (obligatoire, non vide)
+      - from_playlist_id: ID de la playlist source (obligatoire)
+      - to_playlist_id:   ID de la playlist cible (obligatoire, ≠ source)
+      - station_id:       ID de la station (résolu via _resoudre_station_id_tache)
+
+    Workflow :
+      1. Garde source ≠ cible + playlists source ET cible appartenant à la
+         station (garde 2026.11.21-A)
+      2. Lecture groupée des songs RadioDJ (WHERE ID IN (...))
+      3. 1 seul appel api.list_media_all() partagé + index basename /
+         artist+title (vs N déplacements unitaires : N × list_media_all évités)
+      4. Pour chaque song_id : résolution media_id puis
+         api.move_media_between_playlists (re-lecture de vérification intégrée) ;
+         « déjà absent de la source » = no_change → ignoré [INFO]
+      5. Journal 'move' par média déplacé + regen miroir UNIQUE si ≥ 1 déplacement
+      6. Récapitulatif X/N — aucun flag RadioDJ modifié (le média reste dans
+         au moins une playlist, même contrat que le déplacement unitaire)
+    """
+    song_ids = parametres.get('song_ids') or []
+    from_playlist_id = parametres.get('from_playlist_id')
+    to_playlist_id = parametres.get('to_playlist_id')
+    station_id = _resoudre_station_id_tache(tache_id, parametres, 'executer_azura_move_media_batch')
+
+    # ── Validation des paramètres ──
+    if not from_playlist_id or not to_playlist_id:
+        logger(tache_id, "ERREUR: from_playlist_id et to_playlist_id obligatoires.")
+        logger(tache_id, "=== TERMINÉ === (paramètres manquants)")
+        return
+    try:
+        from_playlist_id = int(from_playlist_id)
+        to_playlist_id = int(to_playlist_id)
+    except (ValueError, TypeError):
+        logger(tache_id, "ERREUR: identifiants de playlists invalides.")
+        logger(tache_id, "=== TERMINÉ === (paramètres invalides)")
+        return
+    if from_playlist_id == to_playlist_id:
+        logger(tache_id, f"ERREUR: playlist source et cible identiques ({from_playlist_id}).")
+        logger(tache_id, "=== TERMINÉ === (paramètres invalides)")
+        return
+
+    try:
+        station_id = int(station_id)
+    except (ValueError, TypeError):
+        station_id = _DEFAULT_STATION_ID
+
+    # Normaliser song_ids en liste d'entiers (dédoublonner + filtrer les nuls)
+    if not isinstance(song_ids, (list, tuple)):
+        logger(tache_id, f"ERREUR: song_ids doit être une liste (reçu: {type(song_ids).__name__}).")
+        logger(tache_id, "=== TERMINÉ === (paramètres invalides)")
+        return
+
+    song_ids_int = []
+    seen = set()
+    for sid in song_ids:
+        try:
+            sid_int = int(sid)
+        except (ValueError, TypeError):
+            continue
+        if sid_int <= 0 or sid_int in seen:
+            continue
+        seen.add(sid_int)
+        song_ids_int.append(sid_int)
+
+    if not song_ids_int:
+        logger(tache_id, "ERREUR: song_ids vide ou invalide.")
+        logger(tache_id, "=== TERMINÉ === (paramètres insuffisants)")
+        return
+
+    total = len(song_ids_int)
+    logger(tache_id, "=== DÉBUT DÉPLACEMENT BATCH PLAYLIST → PLAYLIST ===")
+    logger(tache_id, f"De: playlist {from_playlist_id} → Vers: playlist {to_playlist_id}")
+    logger(tache_id, f"Station: {station_id}")
+    logger(tache_id, f"Titres à traiter: {total}")
+
+    api = get_azura_api(station_id)
+    if not api:
+        logger(tache_id, "ERREUR FATALE: Module azuracast_api non disponible.")
+        logger(tache_id, "=== TERMINÉ === (module API indisponible)")
+        return
+
+    # ── Garde station (cf. Hotfix 2026.11.21-A) : source ET cible doivent
+    #    appartenir à la station demandée (playlists homonymes cross-station). ──
+    try:
+        _pl_station = api.list_playlists() or []
+        _ids_station = set()
+        for _pl in _pl_station:
+            try:
+                _ids_station.add(int(_pl.get('id')))
+            except (TypeError, ValueError):
+                continue
+        _hors = []
+        if _ids_station:
+            for _pid in (from_playlist_id, to_playlist_id):
+                if _pid not in _ids_station:
+                    _hors.append(_pid)
+        if _hors:
+            logger(tache_id, f"ERREUR: playlist(s) {_hors} absente(s) de la station {station_id}.")
+            logger(tache_id, f"Playlists connues de la station {station_id} : {sorted(_ids_station)}")
+            logger(tache_id, "=== TERMINÉ === (playlist hors station)")
+            return
+    except Exception as _e:
+        logger(tache_id, f"[ATTENTION] Validation station impossible: {_e} — poursuite sans ce garde-fou.")
+
+    # ── 1. Lecture groupée des songs RadioDJ ──
+    songs_map = {}  # {song_id: {'artist':..., 'title':..., 'path':...}}
+    try:
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor(pymysql.cursors.DictCursor)
+        placeholders = ','.join(['%s'] * len(song_ids_int))
+        cursor.execute(
+            f"SELECT ID, artist, title, `path` FROM radiodb.songs WHERE ID IN ({placeholders})",
+            tuple(song_ids_int)
+        )
+        for row in cursor.fetchall():
+            songs_map[int(row['ID'])] = {
+                'artist': row.get('artist', '') or '',
+                'title': row.get('title', '') or '',
+                'path': row.get('path', '') or '',
+            }
+        cursor.close()
+        db.close()
+    except Exception as e:
+        logger(tache_id, f"ERREUR: Impossible de lire les songs RadioDJ: {e}")
+        logger(tache_id, "=== TERMINÉ === (erreur DB)")
+        return
+
+    logger(tache_id, f"Songs RadioDJ lus en base: {len(songs_map)}/{total}")
+    songs_manquants = [sid for sid in song_ids_int if sid not in songs_map]
+    if songs_manquants:
+        logger(tache_id, f"[WARN] {len(songs_manquants)} song(s) introuvable(s) en base: {songs_manquants}")
+
+    # ── 2. Appel UNIQUE à list_media() + construction de l'index ──
+    try:
+        all_media = api.list_media_all()
+        rows_media = all_media if isinstance(all_media, list) else all_media.get('rows', [])
+        logger(tache_id, f"list_media() — {len(rows_media)} média(s) AzuraCast récupérés")
+    except AzuraCastAPIError as e:
+        logger(tache_id, f"[ERREUR API] list_media(): {e}")
+        logger(tache_id, "=== TERMINÉ === (erreur API)")
+        return
+    except Exception as e:
+        logger(tache_id, f"[ERREUR INATTENDUE] list_media(): {type(e).__name__}: {e}")
+        logger(tache_id, "=== TERMINÉ === (erreur)")
+        return
+
+    # Index {basename_lower: media} pour lookup rapide par path
+    index_by_basename = {}
+    # Index normalisé {artist+title normalisé: media} pour fallback
+    index_by_artist_title = {}
+    for m in rows_media:
+        azura_path = m.get('path', '') or ''
+        basename_azura = azura_path.rsplit('/', 1)[-1] if '/' in azura_path else azura_path
+        key_basename = basename_azura.lower().strip()
+        if key_basename and key_basename not in index_by_basename:
+            index_by_basename[key_basename] = m
+        azura_artist = m.get('artist', '') or ''
+        azura_title = m.get('title', '') or ''
+        if azura_artist and azura_title:
+            key_at = normaliser_pour_recherche(f"{azura_artist} - {azura_title}")
+            if key_at and key_at not in index_by_artist_title:
+                index_by_artist_title[key_at] = m
+
+    logger(tache_id, f"Index construit: {len(index_by_basename)} par basename, "
+                     f"{len(index_by_artist_title)} par artist+title")
+
+    # ── 3. Boucle de traitement : résolution + déplacement ──
+    nb_ok = 0          # déplacements effectifs
+    nb_no_change = 0   # déjà absent de la playlist source (ou déjà dans la cible)
+    nb_non_resolus = 0 # media_id introuvable
+    nb_erreurs = 0     # erreurs API/autre pendant le déplacement
+
+    for i, song_id in enumerate(song_ids_int, start=1):
+        song = songs_map.get(song_id)
+        if not song:
+            logger(tache_id, f"[{i}/{total}] song_id={song_id} — introuvable en base, ignoré")
+            nb_non_resolus += 1
+            continue
+
+        artist = song['artist']
+        title = song['title']
+        song_path = song['path']
+
+        # Résolution media_id (même passes que le retrait batch)
+        media_trouve = None
+        methode_match = None
+
+        # Passe 1 : basename exact
+        basename_radiodj = song_path.rsplit('\\', 1)[-1] if '\\' in song_path else song_path.rsplit('/', 1)[-1]
+        key_b = basename_radiodj.lower().strip()
+        if key_b:
+            m = index_by_basename.get(key_b)
+            if m is not None:
+                media_trouve = m
+                methode_match = 'path_exact'
+
+        # Passe 2 : artist+title normalisé
+        if media_trouve is None and artist and title:
+            key_at = normaliser_pour_recherche(f"{artist} - {title}")
+            if key_at:
+                m = index_by_artist_title.get(key_at)
+                if m is not None:
+                    media_trouve = m
+                    methode_match = 'artist_title_normalized'
+
+        if media_trouve is None:
+            logger(tache_id, f"[{i}/{total}] song_id={song_id} — NON résolu "
+                             f"({artist} - {title})")
+            nb_non_resolus += 1
+            continue
+
+        media_id = media_trouve.get('id')
+        if not media_id:
+            logger(tache_id, f"[{i}/{total}] song_id={song_id} — media_id vide, ignoré")
+            nb_non_resolus += 1
+            continue
+
+        # Appel API : déplacer le média (re-lecture de vérification intégrée)
+        try:
+            result = api.move_media_between_playlists(media_id, from_playlist_id,
+                                                      to_playlist_id)
+            if isinstance(result, dict) and result.get('status') == 'no_change':
+                logger(tache_id, f"[{i}/{total}] song_id={song_id} (media {media_id}) — "
+                                 f"aucun changement ({result.get('message', '')})")
+                nb_no_change += 1
+            else:
+                logger(tache_id, f"[{i}/{total}] song_id={song_id} (media {media_id}) — "
+                                 f"déplacé : playlist {from_playlist_id} → playlist {to_playlist_id} "
+                                 f"[match: {methode_match}]")
+                nb_ok += 1
+                # Journal 'move' par média déplacé (non bloquant)
+                if ROTATION_MODULE_DISPONIBLE:
+                    try:
+                        _journaliser_rotation(DB_CONFIG, 'move',
+                                              station_id=station_id,
+                                              media_id_azura=media_id,
+                                              song_id_radiodj=song_id,
+                                              triggered_by='manual',
+                                              task_id=tache_id,
+                                              details={'from_playlist_id': from_playlist_id,
+                                                       'to_playlist_id': to_playlist_id,
+                                                       'batch': True})
+                    except Exception:
+                        pass
+        except AzuraCastAPIError as e:
+            logger(tache_id, f"[{i}/{total}] song_id={song_id} (media {media_id}) — "
+                             f"ERREUR API déplacement: {e}")
+            nb_erreurs += 1
+            continue
+        except Exception as e:
+            logger(tache_id, f"[{i}/{total}] song_id={song_id} (media {media_id}) — "
+                             f"ERREUR inattendue déplacement: {type(e).__name__}: {e}")
+            nb_erreurs += 1
+            continue
+
+    logger(tache_id, f"Boucle terminée — OK: {nb_ok}, no_change: {nb_no_change}, "
+                     f"non résolus: {nb_non_resolus}, erreurs: {nb_erreurs}")
+
+    # ── 4. Regen miroir UNIQUE si au moins un déplacement effectif ──
+    #    (aucun flag RadioDJ modifié : le média reste dans au moins une playlist)
+    if nb_ok and ROTATION_MODULE_DISPONIBLE:
+        try:
+            demander_regen_miroir(DB_CONFIG, f'move_media_batch_s{station_id}')
+        except Exception:
+            pass
+
+    # ── 5. Récapitulatif final ──
+    logger(tache_id, "=== RÉCAPITULATIF ===")
+    logger(tache_id, f"Titres traités: {total}")
+    logger(tache_id, f"Déplacements effectifs: {nb_ok}")
+    logger(tache_id, f"Aucun changement: {nb_no_change}")
+    logger(tache_id, f"Médias non résolus: {nb_non_resolus}")
+    logger(tache_id, f"Erreurs: {nb_erreurs}")
+    logger(tache_id, "=== TERMINÉ === (succès)")
+
+
 def executer_azura_empty_playlist(tache_id, parametres):
     """
     Lot 21.2 (R4) — Vide le contenu d'une playlist AzuraCast (sans la supprimer).
@@ -3931,7 +4213,7 @@ def executer_metadonnees_update(tache_id, parametres):
         cursor = db.cursor(pymysql.cursors.DictCursor)
         cursor.execute(
             "SELECT s.ID, s.title, s.artist, s.album, g.name AS genre, "
-            "s.isrc, s.year, s.bpm "
+            "s.isrc, s.year, s.bpm, s.path "
             "FROM radiodb.songs s "
             "LEFT JOIN radiodb.genre g ON s.id_genre = g.ID "
             "WHERE s.ID = %s",
@@ -3955,6 +4237,11 @@ def executer_metadonnees_update(tache_id, parametres):
     # titre échoue systématiquement (AzuraCast pas encore mis à jour) —
     # constat recette 28/11 : titre « test » sur song 68799 (tâche #47141),
     # non_resolu sur les 2 stations alors que le média existe.
+    # FIX 2026.11.30-A — s.path ajouté au SELECT ci-dessus : song_avant['path']
+    # était TOUJOURS vide (colonne absente du SELECT) → l'indice path du
+    # résolveur était muet et la passe basename ne pouvait jamais matche pour
+    # les éditions du modal (constat étape d du 29/11 — média remplacé ayant
+    # gardé le même nom de fichier : le déplacement l'aurait résolu).
     song_avant = {
         'artist': song.get('artist') or '',
         'title': song.get('title') or '',
@@ -7645,6 +7932,11 @@ TYPES_PRIORITE_HAUTE = (
     # lieu d'attendre derrière les tâches auto (recette : 49 s en file,
     # tâche #47141).
     'METADATA_UPDATE',
+    # Lot 2026.11.30-A — opérations retour interactives (l'utilisateur attend
+    # devant le dashboard, même critère que METADATA_UPDATE) : réalignement
+    # GF1 des 3 types du lot 21.2 + le nouveau déplacement batch.
+    'AZURA_MOVE_MEDIA', 'AZURA_MOVE_MEDIA_BATCH',
+    'AZURA_EMPTY_PLAYLIST', 'AZURA_RENAME_MEDIA',
 )
 # Crons lourds / analytics déclenchés automatiquement → traités en dernier.
 # Surchargable via config.json "automation"."priorite_fond" (liste de types).
@@ -10657,6 +10949,10 @@ def main():
                 "    'GET_BATCH_MEDIA_PLAYLISTS', "  # Phase 1.5 — affichage playlists push preview
                 "    'AZURA_DELETE_MEDIA', "  # Phase 3 — suppression définitive d'un média
                 "    'AZURA_DELETE_MEDIA_BATCH', "  # Phase 17 — suppression définitive batch
+                "    'AZURA_MOVE_MEDIA', "  # Lot 21.2 R2 — REALIGNEMENT 30/11 : hotfix 25/11 appliqué en production mais jamais commité
+                "    'AZURA_EMPTY_PLAYLIST', "  # Lot 21.2 R4 — REALIGNEMENT 30/11 idem
+                "    'AZURA_RENAME_MEDIA', "  # Lot 21.2 R5 — REALIGNEMENT 30/11 idem
+                "    'AZURA_MOVE_MEDIA_BATCH', "  # Lot 2026.11.30-A — déplacement batch (panneau Programmation)
                 "    'IMPORT_M3U_RETRY', "  # Phase 19.1 — A1 : retry différé import M3U
                 "    'ROTATION_PREVIEW', "  # Phase 21.3 — candidats au retrait (sans exécuter)
                 "    'ROTATION_EXECUTE', "  # Phase 21.3 — rotation validée (soft par défaut)
@@ -10768,6 +11064,9 @@ def main():
                     elif type_action == 'AZURA_RENAME_MEDIA':
                         # Lot 21.2 (R5) — renommage/déplacement fichier
                         executer_azura_rename_media(tache_id, parametres)
+                    elif type_action == 'AZURA_MOVE_MEDIA_BATCH':
+                        # Lot 2026.11.30-A — déplacement batch (panneau Programmation)
+                        executer_azura_move_media_batch(tache_id, parametres)
                     elif type_action == 'GET_MEDIA_PLAYLISTS':
                         executer_get_media_playlists(tache_id, parametres)
                     elif type_action == 'GET_BATCH_MEDIA_PLAYLISTS':

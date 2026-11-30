@@ -1865,6 +1865,122 @@ def api_batch_remove_from_playlist():
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# LOT 2026.11.30-A — Déplacement BATCH des titres cochés d'une playlist
+# à une autre (panneau Programmation — décision exploitant 30/11).
+# ═══════════════════════════════════════════════════════════════════════
+
+@azuracast_bp.route('/api/azura/batch/move_playlists', methods=['POST'])
+@login_requis
+def api_batch_move_playlists():
+    """Lot 2026.11.30-A — Déplacement BATCH des titres cochés d'une playlist
+    AzuraCast à une autre (miroir du retrait batch Phase 2 pour l'opération
+    R2 du lot 21.2).
+
+    Insère UNE seule tâche AZURA_MOVE_MEDIA_BATCH dans la file d'attente.
+    Les song_ids absents de la playlist source seront ignorés par le worker
+    ([INFO] + récapitulatif) — aucun échec de tâche pour autant.
+
+    Body JSON :
+      - song_ids: [123, 456, ...]    liste d'IDs RadioDJ (obligatoire, non vide)
+      - from_playlist_id: 465        playlist source (obligatoire)
+      - to_playlist_id: 470          playlist cible (obligatoire, ≠ source)
+      - station_id: 7                ID de la station AzuraCast (obligatoire — Hotfix 21-C)
+
+    Returns:
+      JSON : {
+        'status': 'ok',
+        'task_id': <id>,
+        'count': <nb de song_ids>,
+        'from_playlist_id': <id>,
+        'to_playlist_id': <id>,
+        'station_id': <id>
+      }
+    """
+    try:
+        data = request.get_json(silent=True) or {}
+        song_ids = data.get('song_ids')
+        from_playlist_id = data.get('from_playlist_id')
+        to_playlist_id = data.get('to_playlist_id')
+        # Hotfix 2026.11.21-C — station explicite obligatoire (plus de défaut 7)
+        raw_station_id = data.get('station_id')
+        if raw_station_id is None:
+            return jsonify({'status': 'error', 'message': 'station_id manquant — sélectionnez une station cible'}), 400
+        try:
+            station_id = int(raw_station_id)
+        except (TypeError, ValueError):
+            return jsonify({'status': 'error', 'message': 'station_id invalide'}), 400
+
+        # Validation song_ids (même normalisation que le retrait batch Phase 2)
+        if not isinstance(song_ids, list):
+            return jsonify({
+                'status': 'error',
+                'message': 'song_ids doit être une liste d\'entiers.'
+            }), 400
+        song_ids_int = []
+        seen = set()
+        for sid in song_ids:
+            try:
+                sid_int = int(sid)
+            except (ValueError, TypeError):
+                continue
+            if sid_int <= 0 or sid_int in seen:
+                continue
+            seen.add(sid_int)
+            song_ids_int.append(sid_int)
+        if not song_ids_int:
+            return jsonify({
+                'status': 'error',
+                'message': 'song_ids vide ou invalide.'
+            }), 400
+
+        # Validation des playlists source/cible (contrat du déplacement unitaire)
+        if not from_playlist_id or not to_playlist_id:
+            return jsonify({'status': 'error', 'message': 'from_playlist_id et to_playlist_id obligatoires'}), 400
+        try:
+            from_playlist_id = int(from_playlist_id)
+            to_playlist_id = int(to_playlist_id)
+        except (TypeError, ValueError):
+            return jsonify({'status': 'error', 'message': 'identifiants de playlists invalides'}), 400
+        if from_playlist_id == to_playlist_id:
+            return jsonify({'status': 'error', 'message': 'La playlist source et la playlist cible sont identiques'}), 400
+
+        db = get_db_connection()
+        if not db:
+            return jsonify({'status': 'error', 'message': 'Connexion DB impossible'}), 500
+        cursor = db.cursor()
+
+        parametres = {
+            'song_ids': song_ids_int,
+            'from_playlist_id': from_playlist_id,
+            'to_playlist_id': to_playlist_id,
+            'station_id': station_id,
+        }
+        cursor.execute(
+            "INSERT INTO taches_planifiees (type_action, statut, parametres, date_creation) "
+            "VALUES ('AZURA_MOVE_MEDIA_BATCH', 'en_attente', %s, NOW())",
+            (json.dumps(parametres),)
+        )
+        db.commit()
+        task_id = cursor.lastrowid
+        cursor.close()
+        db.close()
+
+        return jsonify({
+            'status': 'ok',
+            'message': (f'Tâche de déplacement batch créée ({len(song_ids_int)} titre(s) : '
+                        f'playlist {from_playlist_id} → playlist {to_playlist_id})'),
+            'task_id': task_id,
+            'count': len(song_ids_int),
+            'song_ids': song_ids_int,
+            'from_playlist_id': from_playlist_id,
+            'to_playlist_id': to_playlist_id,
+            'station_id': station_id
+        })
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # PHASE 1 (améliorée) — Lister les playlists d'un média AzuraCast
 # ═══════════════════════════════════════════════════════════════════════
 

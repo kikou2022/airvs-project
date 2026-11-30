@@ -1200,6 +1200,361 @@ window.renommerFichierAzura = renommerFichierAzura;
 
 
 // ════════════════════════════════════════════════════════════════════════
+// LOT 2026.11.30-A — R2/R4/R5 contextuels au panneau Programmation
+// (décision exploitant 30/11 : mêmes opérations que le panneau Explorateur,
+//  appliquées à la sélection de la prévisualisation — la colonne statut
+//  AzuraCast porte l'information « déjà dans AzuraCast » ; renommage limité
+//  à 1 seul titre, décision explicite : multiple = risqué).
+// Pattern Phase 17 (Supprimer) : collecte au clic, panneau peuplé par
+// showPanel()/updatePushCount(), journal contextuel push.
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Charge les playlists de la STATION PUSH (sticky_station_select) dans le
+ * select passé en argument — variante push de chargerPlaylistsStationAzura
+ * (qui reste branchée sur la station du panneau Explorateur, Hotfix 21-C).
+ */
+function chargerPlaylistsStationPush(targetSelectId) {
+    var stationId = getPushStationId();
+    if (!stationValideOuMessage(stationId, 'Chargement des playlists', 'terminal_push_output')) return;
+    var el = document.getElementById(targetSelectId);
+    if (!el) return;
+    el.innerHTML = '<option value="">⏳ Chargement…</option>';
+    fetch('/api/azuracast/playlists?station_id=' + encodeURIComponent(stationId), { method: 'GET' })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        var list = Array.isArray(data) ? data : (data.playlists || []);
+        if (!list.length) {
+            el.innerHTML = '<option value="">(aucune playlist connue en cache — lancez un SYNC_PLAYLISTS_CACHE)</option>';
+            return;
+        }
+        var html = '<option value="">— Choisir une playlist —</option>';
+        list.forEach(function(p) {
+            var pid = p.id || p.playlist_id;
+            var name = p.name || p.nom || ('Playlist ' + pid);
+            html += '<option value="' + pid + '">' + name + ' (ID ' + pid + ')</option>';
+        });
+        el.innerHTML = html;
+        if (targetSelectId === 'push_move_source_select' || targetSelectId === 'push_move_target_select') {
+            majBoutonMoveGo();
+        }
+    })
+    .catch(function(err) {
+        el.innerHTML = '<option value="">Erreur de chargement</option>';
+        alert('Erreur réseau : ' + err.message);
+    });
+}
+window.chargerPlaylistsStationPush = chargerPlaylistsStationPush;
+
+/**
+ * Collecte les titres cochés déjà dans AzuraCast (même convention que la
+ * Phase 17 : .push-checkbox:checked[data-in-azura="true"]) → liste
+ * [{id, artist, title, badge}].
+ */
+function collecterSelectionAzuraPush() {
+    var out = [];
+    document.querySelectorAll('.push-checkbox:checked[data-in-azura="true"]').forEach(function(cb) {
+        var row = cb.closest('tr');
+        var badgeTxt = '';
+        if (row) {
+            var badge = row.querySelector('td[data-col="azuracast"] span');
+            if (badge) badgeTxt = badge.textContent.trim();
+        }
+        out.push({
+            id: parseInt(cb.value),
+            artist: cb.dataset.artist || '?',
+            title: cb.dataset.title || '?',
+            badge: badgeTxt
+        });
+    });
+    return out;
+}
+
+/**
+ * R2 batch — rafraîchit le récap de la sélection du panneau Déplacer.
+ * rechargeSelects=true → recharge aussi les 2 selects (ouverture du panneau).
+ */
+function majPanelDeplacerPush(rechargeSelects) {
+    var zone = document.getElementById('push_move_selection');
+    if (zone) {
+        var sel = collecterSelectionAzuraPush();
+        if (!sel.length) {
+            zone.innerHTML = '<span class="text-muted small">Aucun titre coché déjà présent dans AzuraCast — ' +
+                'cochez des titres « ACTIF » dans la prévisualisation.</span>';
+        } else {
+            var lignes = [];
+            sel.forEach(function(t) {
+                lignes.push('<div class="small">🎵 ' + escapeHtml(t.artist) + ' — ' + escapeHtml(t.title) +
+                            ' <span class="text-muted small">(' + escapeHtml(t.badge) + ')</span></div>');
+            });
+            zone.innerHTML = '<strong class="small">' + sel.length + ' titre(s) à déplacer :</strong>' + lignes.join('');
+        }
+    }
+    if (rechargeSelects) {
+        chargerPlaylistsStationPush('push_move_source_select');
+        chargerPlaylistsStationPush('push_move_target_select');
+    }
+    majBoutonMoveGo();
+}
+window.majPanelDeplacerPush = majPanelDeplacerPush;
+
+/**
+ * R2 batch — n'active le bouton « ↔ Déplacer » que si au moins 1 titre coché
+ * est dans AzuraCast ET source ≠ cible renseignées.
+ */
+function majBoutonMoveGo() {
+    var btn = document.getElementById('btn_push_move_go');
+    if (!btn) return;
+    var src = document.getElementById('push_move_source_select');
+    var tgt = document.getElementById('push_move_target_select');
+    var nb = collecterSelectionAzuraPush().length;
+    btn.disabled = !(nb > 0 && src && src.value && tgt && tgt.value && src.value !== tgt.value);
+}
+window.majBoutonMoveGo = majBoutonMoveGo;
+
+/**
+ * R2 batch — déplace les titres cochés de la playlist source vers la cible.
+ * UNE seule tâche AZURA_MOVE_MEDIA_BATCH (pattern Phase 2 retrait batch) ;
+ * les titres absents de la source sont ignorés par le worker ([INFO] + récap).
+ */
+function deplacerSelectionPlaylistAzura() {
+    var sel = collecterSelectionAzuraPush();
+    if (!sel.length) {
+        alert('Aucun titre éligible : le déplacement ne s\'applique qu\'aux titres cochés déjà présents dans AzuraCast.');
+        return;
+    }
+    var stationId = getPushStationId();
+    if (!stationValideOuMessage(stationId, '↔ Déplacer PLS (sélection)', 'terminal_push_output')) return;
+    var srcSel = document.getElementById('push_move_source_select');
+    var tgtSel = document.getElementById('push_move_target_select');
+    if (!srcSel || !srcSel.value || !tgtSel || !tgtSel.value) {
+        alert('Choisissez la playlist source ET la playlist cible.');
+        return;
+    }
+    var fromId = parseInt(srcSel.value);
+    var toId = parseInt(tgtSel.value);
+    if (fromId === toId) {
+        alert('La playlist source et la playlist cible sont identiques.');
+        return;
+    }
+    var fromName = (srcSel.options[srcSel.selectedIndex] || {}).text || ('Playlist ' + fromId);
+    var toName = (tgtSel.options[tgtSel.selectedIndex] || {}).text || ('Playlist ' + toId);
+    if (!confirm(
+        'Confirmer le déplacement ?\n\n' +
+        sel.length + ' titre(s) coché(s)\n' +
+        'Source : ' + fromName + '\n' +
+        'Cible : ' + toName + '\n' +
+        'Station : ' + stationId + '\n\n' +
+        'Les titres absents de la playlist source seront ignorés.\n' +
+        'Le fichier n\'est ni supprimé ni dupliqué — RadioDJ n\'est pas affecté.'
+    )) return;
+    var resultArea = document.getElementById('push_move_result');
+    if (resultArea) {
+        resultArea.innerHTML = '<div class="alert alert-info py-2 small">⏳ Création de la tâche de déplacement batch (' +
+                               sel.length + ' titre(s))...</div>';
+    }
+    fetch('/api/azura/batch/move_playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            song_ids: sel.map(function(t) { return t.id; }),
+            from_playlist_id: fromId,
+            to_playlist_id: toId,
+            station_id: stationId
+        })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.status === 'ok') {
+            if (resultArea) {
+                resultArea.innerHTML = '<div class="alert alert-success py-2 small">' +
+                    '✅ Tâche de déplacement batch créée (ID ' + data.task_id + ') — ' +
+                    data.count + ' titre(s), playlist ' + data.from_playlist_id +
+                    ' → playlist ' + data.to_playlist_id + '.<br>' +
+                    '⏳ Le worker va traiter les déplacements...</div>';
+            }
+            viderJournaux('push');
+            journalLabel('push', 'Journal · ↔ Déplacer PLS (batch) :');
+            var terminal = document.getElementById('terminal_push_output');
+            var logWrapper = document.getElementById('push_log_wrapper');
+            if (logWrapper) logWrapper.style.display = 'block';
+            var header = journalActionHeader('↔ Déplacer PLS (batch)',
+                sel.length + ' titre(s) · ' + fromName + ' → ' + toName + ' · Station ' + stationId);
+            if (terminal) {
+                terminal.textContent = header + '↔ Déplacement batch lancé (' + sel.length +
+                    ' titre(s), station ' + stationId + ') — tâche ' + data.task_id + '\n' +
+                    '⏳ Le worker traite les déplacements...';
+            }
+            surveillerPushLog(data.task_id, header);
+        } else if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur : ' +
+                                   (data.message || 'réponse inattendue') + '</div>';
+        }
+    })
+    .catch(function(err) {
+        if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur réseau : ' + err.message + '</div>';
+        }
+    });
+}
+window.deplacerSelectionPlaylistAzura = deplacerSelectionPlaylistAzura;
+
+/**
+ * R4 — vide une playlist depuis le panneau Programmation (double confirmation
+ * par 2 confirm(), même contrat que le panneau Explorateur : route et tâche
+ * identiques, journal contextuel push).
+ */
+function viderPlaylistAzuraPush() {
+    var stationId = getPushStationId();
+    if (!stationValideOuMessage(stationId, '🧹 Vider une playlist', 'terminal_push_output')) return;
+    var sel = document.getElementById('push_vider_playlist_select');
+    if (!sel || !sel.value) {
+        alert('Choisissez d\'abord la playlist à vider (bouton ⟳ Recharger si la liste est vide).');
+        return;
+    }
+    var playlistId = parseInt(sel.value);
+    var playlistName = (sel.options[sel.selectedIndex] || {}).text || ('Playlist ' + playlistId);
+    if (!confirm(
+        '⚠️ VIDAGE DE PLAYLIST ⚠️\n\n' +
+        'Playlist : ' + playlistName + '\n' +
+        'Station : ' + stationId + '\n\n' +
+        'TOUS les titres de cette playlist seront retirés de celle-ci :\n' +
+        '• Les fichiers restent dans AzuraCast (aucune suppression)\n' +
+        '• La playlist elle-même n\'est pas supprimée\n' +
+        '• Les flags AZURA_* seront réalignés automatiquement (resync enchaîné)\n' +
+        '• RadioDJ n\'est pas affecté\n\n' +
+        'Confirmer le vidage ?'
+    )) return;
+    if (!confirm('Dernière confirmation : vider TOUT le contenu de « ' + playlistName + ' » ?')) return;
+    var resultArea = document.getElementById('push_vider_result');
+    if (resultArea) resultArea.innerHTML = '<div class="alert alert-info py-2 small">⏳ Vidage en cours...</div>';
+    viderJournaux('push');
+    fetch('/api/azura/playlist/' + encodeURIComponent(playlistId) + '/empty', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ station_id: stationId })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.status === 'ok') {
+            if (resultArea) resultArea.innerHTML = '<div class="alert alert-success py-2 small">' +
+                '✅ Tâche de vidage créée (ID ' + data.task_id + ')<br>' +
+                'Un resync des flags AZURA est enchaîné automatiquement.</div>';
+            journalLabel('push', 'Journal · 🧹 Vider PLS :');
+            var terminal = document.getElementById('terminal_push_output');
+            var logWrapper = document.getElementById('push_log_wrapper');
+            if (logWrapper) logWrapper.style.display = 'block';
+            var header = journalActionHeader('🧹 Vider PLS', playlistName + ' · Station ' + stationId);
+            if (terminal) {
+                terminal.textContent = header + '🧹 Vidage lancé — tâche ' + data.task_id +
+                    '\n⏳ Le worker traite le vidage...';
+            }
+            surveillerPushLog(data.task_id, header);
+        } else if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur : ' +
+                                   (data.message || 'réponse inattendue') + '</div>';
+        }
+    })
+    .catch(function(err) {
+        if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur réseau : ' + err.message + '</div>';
+        }
+    });
+}
+window.viderPlaylistAzuraPush = viderPlaylistAzuraPush;
+
+/**
+ * R5 — rafraîchit le récap du panneau Renommer (exactement 1 titre coché
+ * déjà dans AzuraCast ; décision exploitant 30/11 : multiple = interdit).
+ */
+function majPanelRenommerPush() {
+    var zone = document.getElementById('push_renommer_selection');
+    var btn = document.getElementById('btn_push_renommer_go');
+    var sel = collecterSelectionAzuraPush();
+    if (zone) {
+        if (sel.length === 1) {
+            zone.innerHTML = '<strong class="small">Titre sélectionné :</strong> <span class="small">🎵 ' +
+                escapeHtml(sel[0].artist) + ' — ' + escapeHtml(sel[0].title) +
+                ' <span class="text-muted small">(' + escapeHtml(sel[0].badge) + ')</span></span>';
+        } else if (sel.length === 0) {
+            zone.innerHTML = '<span class="text-muted small">Cochez exactement 1 titre déjà présent dans ' +
+                'AzuraCast pour activer le renommage.</span>';
+        } else {
+            zone.innerHTML = '<span class="text-warning small">' + sel.length +
+                ' titres cochés — le renommage n\'est autorisé qu\'avec 1 seul titre ' +
+                '(risque d\'erreur massive).</span>';
+        }
+    }
+    if (btn) btn.disabled = (sel.length !== 1);
+}
+window.majPanelRenommerPush = majPanelRenommerPush;
+
+/**
+ * R5 — renommage/déplacement du fichier du titre coché (exactement 1) depuis
+ * le panneau Programmation. Même route et même tâche que le panneau
+ * Explorateur (POST /api/azura/media/{song}/rename → AZURA_RENAME_MEDIA).
+ */
+function renommerFichierAzuraPush() {
+    var sel = collecterSelectionAzuraPush();
+    if (sel.length !== 1) {
+        alert('Sélectionnez exactement 1 titre (déjà présent dans AzuraCast) pour renommer son fichier.');
+        return;
+    }
+    var stationId = getPushStationId();
+    if (!stationValideOuMessage(stationId, '📁 Renommer fichier', 'terminal_push_output')) return;
+    var songId = sel[0].id;
+    var toPath = ((document.getElementById('push_renommer_chemin_cible') || {}).value || '').trim();
+    if (!toPath) {
+        alert('Indiquez le chemin cible complet (ex : CHRONIQUES/MERCREDI/titre.mp3).');
+        return;
+    }
+    if (!confirm(
+        'Confirmer le renommage/déplacement du fichier ?\n\n' +
+        'Titre : ' + sel[0].artist + ' - ' + sel[0].title + '\n' +
+        'Chemin cible : ' + toPath + '\n' +
+        'Station : ' + stationId + '\n\n' +
+        'Le fichier sera renommé/déplacé côté AzuraCast.\n' +
+        'Le cache de mapping sera mis à jour — RadioDJ n\'est pas affecté.'
+    )) return;
+    var resultArea = document.getElementById('push_renommer_result');
+    if (resultArea) resultArea.innerHTML = '<div class="alert alert-info py-2 small">⏳ Renommage en cours...</div>';
+    viderJournaux('push');
+    fetch('/api/azura/media/' + encodeURIComponent(songId) + '/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ station_id: stationId, to_path: toPath })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.status === 'ok') {
+            if (resultArea) resultArea.innerHTML = '<div class="alert alert-success py-2 small">' +
+                '✅ Tâche de renommage créée (ID ' + data.task_id + ')<br>' +
+                '⏳ Le worker va traiter la tâche prochainement.</div>';
+            journalLabel('push', 'Journal · 📁 Renommer fichier :');
+            var terminal = document.getElementById('terminal_push_output');
+            var logWrapper = document.getElementById('push_log_wrapper');
+            if (logWrapper) logWrapper.style.display = 'block';
+            var header = journalActionHeader('📁 Renommer fichier', toPath + ' · Station ' + stationId);
+            if (terminal) {
+                terminal.textContent = header + '📁 Renommage lancé — tâche ' + data.task_id +
+                    '\n⏳ Le worker traite le renommage...';
+            }
+            surveillerPushLog(data.task_id, header);
+        } else if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur : ' +
+                                   (data.message || 'réponse inattendue') + '</div>';
+        }
+    })
+    .catch(function(err) {
+        if (resultArea) {
+            resultArea.innerHTML = '<div class="alert alert-danger py-2 small">❌ Erreur réseau : ' + err.message + '</div>';
+        }
+    });
+}
+window.renommerFichierAzuraPush = renommerFichierAzuraPush;
+
+
+// ════════════════════════════════════════════════════════════════════════
 // PHASE 2 — Retrait BATCH de plusieurs titres d'une playlist AzuraCast
 // ════════════════════════════════════════════════════════════════════════
 
@@ -1631,8 +1986,11 @@ window.supprimerSelectionAzuraCast = supprimerSelectionAzuraCast;
  * Phase 18 (V5) : déplace aussi le bloc playlists unique #push_pls_bloc vers la
  * zone du panneau actif (Copier ⇄ Ajouter) et rafraîchit le libellé du bouton
  * combiné / le rappel du dossier.
+ * Lot 2026.11.30-A : 'deplacer' / 'vider' / 'renommer' peuplent leurs panneaux
+ * (R2/R4/R5 contextuels à la sélection — décision exploitant 30/11).
  *
- * @param {string} name — 'copier' | 'ajouter' | 'retirer' | 'supprimer'
+ * @param {string} name — 'copier' | 'ajouter' | 'retirer' | 'supprimer' |
+ *                        'deplacer' | 'vider' | 'renommer'
  */
 function showPanel(name) {
     document.querySelectorAll('#dynamic_action_panel .dynamic-panel').forEach(function(p) {
@@ -1653,6 +2011,17 @@ function showPanel(name) {
     // de la case de confirmation).
     if (name === 'supprimer' && typeof remplirPanelSupprimer === 'function') {
         try { remplirPanelSupprimer(); } catch (_e) { /*silencieux*/ }
+    }
+    // Lot 2026.11.30-A — R2/R4/R5 contextuels :
+    //  - 'deplacer' : recharge les 2 selects (station push) + rafraîchit le récap ;
+    //  - 'vider'    : recharge la liste des playlists de la station push ;
+    //  - 'renommer' : rafraîchit le récap (exactement 1 titre coché obligatoire).
+    if (name === 'deplacer' && typeof majPanelDeplacerPush === 'function') {
+        try { majPanelDeplacerPush(true); } catch (_e) { /*silencieux*/ }
+    } else if (name === 'vider' && typeof chargerPlaylistsStationPush === 'function') {
+        try { chargerPlaylistsStationPush('push_vider_playlist_select'); } catch (_e) { /*silencieux*/ }
+    } else if (name === 'renommer' && typeof majPanelRenommerPush === 'function') {
+        try { majPanelRenommerPush(); } catch (_e) { /*silencieux*/ }
     }
 
     // Phase 18 (V5) — bloc playlists UNIQUE partagé Copier ⇄ Ajouter :
@@ -3028,6 +3397,31 @@ function updatePushCount() {
     if (bAjouter) bAjouter.disabled = (totalCoche === 0);
     if (bRetirer) bRetirer.disabled = (inAzuraCoche === 0);
     if (bSupprimer) bSupprimer.disabled = (inAzuraCoche === 0);
+
+    // Lot 2026.11.30-A — R2/R4/R5 contextuels :
+    //   Déplacer → au moins 1 titre coché déjà dans AzuraCast ;
+    //   Vider    → dès qu'une prévisualisation est affichée (playlist entière,
+    //              indépendant de la sélection cochée) ;
+    //   Renommer → exactement 1 titre coché déjà dans AzuraCast (décision
+    //              exploitant 30/11 : renommage multiple = risqué, interdit).
+    var bDeplacer = document.getElementById('btn_sticky_deplacer');
+    var bVider = document.getElementById('btn_sticky_vider');
+    var bRenommer = document.getElementById('btn_sticky_renommer');
+    var nbLignesPreview = document.querySelectorAll('#push_preview_body tr').length;
+    if (bDeplacer) bDeplacer.disabled = (inAzuraCoche === 0);
+    if (bVider) bVider.disabled = (nbLignesPreview === 0);
+    if (bRenommer) bRenommer.disabled = (inAzuraCoche !== 1);
+
+    // Sélection modifiée → rafraîchir les panneaux R2/R5 s'ils sont affichés
+    // (même logique que le panneau Supprimer ci-dessus).
+    var pDepl = document.getElementById('panel-deplacer');
+    if (pDepl && pDepl.classList.contains('active') && typeof majPanelDeplacerPush === 'function') {
+        try { majPanelDeplacerPush(false); } catch (_e) { /*silencieux*/ }
+    }
+    var pRen = document.getElementById('panel-renommer');
+    if (pRen && pRen.classList.contains('active') && typeof majPanelRenommerPush === 'function') {
+        try { majPanelRenommerPush(); } catch (_e) { /*silencieux*/ }
+    }
 
     // Phase 17 — sélection modifiée → réinitialiser la double confirmation
     // de suppression et rafraîchir le panneau s'il est affiché.
