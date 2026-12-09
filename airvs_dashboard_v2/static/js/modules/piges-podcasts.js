@@ -372,9 +372,11 @@
 
         pp_statusPollTimer = setInterval(async () => {
             tentatives++;
-            if (tentatives > 100) {  // ~5 min à 3s d'intervalle
+            if (tentatives > 450) {  // ~22 min à 3s d'intervalle — FIX lot 2026.12.10-A :
+                // le timeout scp (et upload) est devenu dynamique (jusqu'à ~9 min
+                // pour une grosse pige), l'ancienne fenêtre de 5 min était trop courte.
                 clearInterval(pp_statusPollTimer);
-                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 5 min — vérifie les promotions récentes plus tard.</span>';
+                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 22 min — vérifie les promotions récentes plus tard.</span>';
                 submitBtn.disabled = false;
                 return;
             }

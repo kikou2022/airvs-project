@@ -7161,13 +7161,44 @@ def executer_pige_promote_podcast(tache_id, parametres):
         # 2) Rapatriement du MP3 vers Ubuntu Studio (scp) — le worker a besoin
         #    du fichier en local pour l'uploader vers Azuracast #2 (upload API,
         #    pas de SFTP direct VPS-a-VPS dans cette implémentation).
+        #    FIX lot 2026.12.10-A (bug constaté sur la tâche 50478) : le timeout
+        #    fixe de 180 s tuait en plein vol des transferts légitimes — une
+        #    pige horaire ré-encodée à 192k fait ~84 Mo, soit ~336 s à 256 ko/s.
+        #    Trois corrections :
+        #      a) timeout DYNAMIQUE, calculé depuis la taille réelle du MP3
+        #         (débit plancher prudent 256 ko/s + 90 s de marge KEX/auth/
+        #         clôture), avec un plancher de 300 s ;
+        #      b) ConnectTimeout=15 sur le scp (absent avant : un blocage
+        #         d'établissement patientait jusqu'au timeout global alors
+        #         que _pige_ssh le pose déjà pour l'étape 1) ;
+        #      c) interception de TimeoutExpired : l'exploitant ne voyait que
+        #         « Command [...] timed out after 180 seconds », inexploitable —
+        #         le message indique désormais les octets reçus / attendus
+        #         (transfert LENT vs BLOQUÉ) et les fichiers conservés pour
+        #         inspection.
         logger(tache_id, "Récupération du MP3 depuis le VPS OVH 1 (scp)...")
         local_mp3 = f"/tmp/airvs_podcast_{tache_id}.mp3"
+        taille_mp3 = infos_mp3.get("size_bytes") or 0
+        scp_timeout = max(300, int(taille_mp3 / (256 * 1024)) + 90)
         scp_cmd = [
-            "scp", "-P", VPS_OVH1_SSH_PORT, "-o", "BatchMode=yes",
+            "scp", "-P", VPS_OVH1_SSH_PORT,
+            "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
             f"{VPS_OVH1_SSH_HOST}:{remote_tmp}", local_mp3
         ]
-        scp_res = subprocess.run(scp_cmd, capture_output=True, text=True, timeout=180)
+        logger(tache_id, f"scp : {taille_mp3} octets à rapatrier, timeout {scp_timeout} s")
+        try:
+            scp_res = subprocess.run(
+                scp_cmd, capture_output=True, text=True, timeout=scp_timeout
+            )
+        except subprocess.TimeoutExpired:
+            recus = os.path.getsize(local_mp3) if os.path.exists(local_mp3) else 0
+            pct = (100.0 * recus / taille_mp3) if taille_mp3 else 0.0
+            raise RuntimeError(
+                f"scp interrompu après {scp_timeout} s : {recus}/{taille_mp3} octets "
+                f"reçus ({pct:.0f} %) — transfert trop lent ou bloqué entre le VPS "
+                f"OVH 1 et Ubuntu Studio. Partiel local conservé pour inspection : "
+                f"{local_mp3} ; MP3 distant conservé : {remote_tmp}"
+            )
         if scp_res.returncode != 0:
             raise RuntimeError(f"scp du MP3 a échoué: {(scp_res.stderr or '').strip()}")
 
@@ -7201,7 +7232,12 @@ def executer_pige_promote_podcast(tache_id, parametres):
         #    lieu du faux {"success": true} générique de l'API). Le dict
         #    renvoyé est donc directement l'objet 'media' réel de l'épisode.
         logger(tache_id, f"Upload du MP3 vers l'épisode {episode_id}...")
-        media_response = azuracast2.upload_podcast_episode_media(podcast_id, episode_id, local_mp3)
+        # FIX lot 2026.12.10-A : le défaut max(30, 300) reste trop juste pour
+        # un MP3 d'une heure sur un lien lent — on réutilise le timeout
+        # dynamique calculé pour le scp, cohérent avec la taille réelle.
+        media_response = azuracast2.upload_podcast_episode_media(
+            podcast_id, episode_id, local_mp3, timeout=scp_timeout
+        )
 
         # 5) Upload de l'artwork si fourni (chemin Windows -> traduction Linux)
         artwork_windows_path = parametres.get("artwork_windows_path")
