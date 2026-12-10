@@ -7232,11 +7232,13 @@ def executer_pige_promote_podcast(tache_id, parametres):
         #    lieu du faux {"success": true} générique de l'API). Le dict
         #    renvoyé est donc directement l'objet 'media' réel de l'épisode.
         logger(tache_id, f"Upload du MP3 vers l'épisode {episode_id}...")
-        # FIX lot 2026.12.10-A : le défaut max(30, 300) reste trop juste pour
-        # un MP3 d'une heure sur un lien lent — on réutilise le timeout
-        # dynamique calculé pour le scp, cohérent avec la taille réelle.
+        # FIX lot 2026.12.10-A : timeout dynamique (taille réelle du MP3).
+        # FIX lot 2026.12.10-B : l'upload est désormais retenté (3 essais)
+        # quand AzuraCast #2 cesse de lire le corps (constat du 10/12 00h24) ;
+        # progress_cb trace chaque tentative dans le journal de la tâche.
         media_response = azuracast2.upload_podcast_episode_media(
-            podcast_id, episode_id, local_mp3, timeout=scp_timeout
+            podcast_id, episode_id, local_mp3, timeout=scp_timeout,
+            progress_cb=lambda msg: logger(tache_id, msg)
         )
 
         # 5) Upload de l'artwork si fourni (chemin Windows -> traduction Linux)

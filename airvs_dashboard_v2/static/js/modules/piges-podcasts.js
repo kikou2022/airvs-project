@@ -372,11 +372,12 @@
 
         pp_statusPollTimer = setInterval(async () => {
             tentatives++;
-            if (tentatives > 450) {  // ~22 min à 3s d'intervalle — FIX lot 2026.12.10-A :
-                // le timeout scp (et upload) est devenu dynamique (jusqu'à ~9 min
-                // pour une grosse pige), l'ancienne fenêtre de 5 min était trop courte.
+            if (tentatives > 700) {  // ~35 min à 3s d'intervalle — FIX lot 2026.12.10-B :
+                // l'upload AzuraCast #2 est retenté jusqu'à 3 fois (chaque essai
+                // pouvant durer jusqu'au timeout dynamique) — la chaîne complète
+                // (ffmpeg + scp + 3 uploads) peut dépasser les 22 min du lot -A.
                 clearInterval(pp_statusPollTimer);
-                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 22 min — vérifie les promotions récentes plus tard.</span>';
+                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 35 min — vérifie les promotions récentes plus tard.</span>';
                 submitBtn.disabled = false;
                 return;
             }

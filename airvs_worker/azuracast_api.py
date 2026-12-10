@@ -990,7 +990,9 @@ class AzuraCastAPI:
         )
         return self._handle_response(response, f"Créer l'épisode du podcast {podcast_id}")
 
-    def upload_podcast_episode_media(self, podcast_id, episode_id, file_path, timeout=None):
+    def upload_podcast_episode_media(self, podcast_id, episode_id, file_path,
+                                     timeout=None, tentatives_max=3,
+                                     progress_cb=None):
         """
         Upload le fichier audio d'un épisode (multipart/form-data), PUIS
         VÉRIFIE que le fichier a réellement été ingéré côté AzuraCast.
@@ -1011,29 +1013,101 @@ class AzuraCastAPI:
         Content-Type multipart avec le bon boundary. On repart donc d'une
         requête directe avec uniquement le header Authorization.
 
+        FIX lot 2026.12.10-B — l'upload multipart peut être tué par un arrêt
+        de lecture côté serveur (constaté en prod le 10/12 00h24 :
+        « Connection aborted / The write operation timed out » sur la
+        promotion « GINETTE KOLINKA »). Vérifié expérimentalement : un
+        serveur lent mais qui lit régulièrement ne déclenche PAS cette
+        erreur ; elle signale que le serveur a cessé de lire le corps
+        pendant tout le timeout (PHP-FPM saturé par un cron nocturne
+        AzuraCast, proxy bloqué, etc.). L'upload est donc retenté
+        (tentatives_max) avec reprise à froid, et progress_cb (optionnel)
+        reçoit un message par tentative pour le journal de tâche worker.
+        Les réponses HTTP — même en erreur — ne sont JAMAIS retentées :
+        un refus serveur (ex : limite 50 Mo) ne se corrige pas en réessayant.
+
         Args:
             podcast_id: ID du podcast
             episode_id: ID de l'épisode (créé via create_podcast_episode)
             file_path: Chemin local du MP3 à uploader
-            timeout: Timeout spécifique (par défaut : max(self.timeout, 300) —
-                     les MP3 de pige peuvent peser plusieurs dizaines de Mo)
+            timeout: Timeout de lecture/écriture en secondes (par défaut :
+                     max(self.timeout, 300) — les MP3 de pige peuvent peser
+                     plusieurs dizaines de Mo). La connexion elle-même est
+                     limitée à 30 s pour détecter vite un hôte injoignable.
+            tentatives_max: Nombre de tentatives en cas d'interruption de
+                     connexion (défaut 3, avec 30 s puis 60 s d'attente).
+            progress_cb: callback optionnel(str) appelé à chaque échec/
+                     relance de tentative (journal de tâche).
 
         Returns:
             dict: l'objet 'media' de l'épisode tel que renvoyé par AzuraCast
                   (contient 'id', 'length', 'length_text', 'path', ...)
 
         Raises:
-            AzuraCastAPIError: si l'upload HTTP échoue, OU si l'API répond
-                un succès générique mais que le média n'est pas réellement
-                attaché à l'épisode (has_media reste False).
+            AzuraCastAPIError: si l'upload HTTP échoue après épuisement des
+                tentatives de connexion, si le serveur répond une erreur
+                HTTP (aucune retentée), OU si l'API répond un succès
+                générique mais que le média n'est pas réellement attaché à
+                l'épisode (has_media reste False).
         """
         url = self._url(f'/podcast/{podcast_id}/episode/{episode_id}/media')
         headers = {'Authorization': f'Bearer {self.api_key}', 'Accept': 'application/json'}
-        with open(file_path, 'rb') as f:
-            files = {'file': (os.path.basename(file_path), f, 'audio/mpeg')}
-            response = requests.post(
-                url, headers=headers, files=files,
-                timeout=timeout or max(self.timeout, 300)
+        timeout_upload = timeout or max(self.timeout, 300)
+
+        response = None
+        details_tentatives = []
+        for tentative in range(1, tentatives_max + 1):
+            t0 = time.monotonic()
+            try:
+                with open(file_path, 'rb') as f:
+                    files = {'file': (os.path.basename(file_path), f, 'audio/mpeg')}
+                    response = requests.post(
+                        url, headers=headers, files=files,
+                        timeout=(30, timeout_upload)
+                    )
+            except (requests.exceptions.ConnectionError,
+                    requests.exceptions.Timeout) as e:
+                duree = time.monotonic() - t0
+                # ReadTimeout = corps entièrement envoyé puis serveur muet ;
+                # ConnectionError/write timeout = le serveur ou le chemin a
+                # cessé de lire le corps en cours de transfert (cf. CR).
+                nature = (
+                    "corps entièrement envoyé, aucune réponse du serveur"
+                    if isinstance(e, requests.exceptions.ReadTimeout)
+                    else "serveur ou réseau a cessé de lire le corps en cours d'envoi"
+                )
+                detail = (
+                    f"tentative {tentative}/{tentatives_max} : {type(e).__name__} "
+                    f"après {duree:.0f} s ({nature}) — {e}"
+                )
+                details_tentatives.append(detail)
+                logger.warning("Upload média épisode %s — %s", episode_id, detail)
+                if progress_cb:
+                    try:
+                        progress_cb(f"Upload interrompu — {detail}")
+                    except Exception:
+                        pass
+                if tentative < tentatives_max:
+                    delai = 30 * tentative
+                    if progress_cb:
+                        try:
+                            progress_cb(f"Nouvelle tentative d'upload dans {delai} s "
+                                        f"({tentative + 1}/{tentatives_max})...")
+                        except Exception:
+                            pass
+                    time.sleep(delai)
+            else:
+                break  # réponse HTTP reçue -> pas de retry, le code HTTP est jugé ci-dessous
+
+        if response is None:
+            raise AzuraCastAPIError(
+                f"Upload du média de l'épisode {episode_id} : échec après "
+                f"{tentatives_max} tentatives — AzuraCast #2 a cessé de lire "
+                f"l'upload ou la connexion a été coupée à chaque essai. "
+                f"Détails : " + " | ".join(details_tentatives)
+                + " — vérifier côté serveur AzuraCast #2 (charge PHP-FPM, "
+                "crons nocturnes/backup, conteneurs Docker, espace disque, "
+                "logs nginx) puis relancer la promotion."
             )
         upload_body = self._handle_response(response, f"Upload du média de l'épisode {episode_id}")
 
