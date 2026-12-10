@@ -709,6 +709,58 @@ def _declencher_sync_radiodj(api_url, api_pass, event_id, log_fn):
     return result
 
 
+# ─── Résumé d'erreur ffmpeg (lot 2026.12.10-C) ────────────────────
+#
+# L'ancienne extraction `proc.stderr[-200:]` (échec de conversion
+# FLAC -> MP3 de l'étape 0) renvoyait une tranche arbitraire : le plus
+# souvent des statistiques de progression coupées en plein milieu de
+# ligne, qui masquaient la vraie cause (fichier invalide, chemin
+# introuvable sur le montage réseau, permission refusée, encodeur
+# absent...). On extrait désormais les lignes significatives en entier.
+
+_MARQUEURS_ERREUR_FFMPEG = (
+    'error', 'invalid', 'no such', 'cannot', 'permission denied',
+    'conversion failed', 'unknown encoder', 'not found', 'killed',
+    'segmentation fault', 'failed to',
+)
+
+
+def _resume_erreur_ffmpeg(stderr, max_lignes=5, repli=600):
+    """Condense la stderr d'un ffmpeg échoué en message lisible.
+
+    1. Garde les lignes contenant un marqueur d'erreur connu (comparaison
+       SANS CASSE — 'Error'/'error' n'ont plus à être listés séparément),
+       dédupliquées en conservant l'ordre (ffmpeg répète souvent la même
+       ligne : sans dédoublonnage, les 5 places seraient remplies par une
+       seule et même erreur), plafonnées à `max_lignes`.
+    2. Si aucune ligne ne matche (cause atypique), rend les `repli`
+       DERNIERS caractères : la fin de la stderr contient la cause et le
+       « Conversion failed! » — le début n'est que la bannière ffmpeg,
+       inutilisable (repli par la queue, jamais par la tête).
+
+    stderr None/vide (aucune sortie) -> « Erreur inconnue » ;
+    des octets sont décodés défensivement (errors='replace').
+    """
+    if not stderr:
+        return "Erreur inconnue"
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    retenues = []
+    for ligne in stderr.splitlines():
+        ligne = ligne.strip()
+        if not ligne:
+            continue
+        bas = ligne.lower()
+        if any(m in bas for m in _MARQUEURS_ERREUR_FFMPEG):
+            if ligne not in retenues:
+                retenues.append(ligne)
+                if len(retenues) >= max_lignes:
+                    break
+    if retenues:
+        return "\n".join(retenues)
+    return stderr[-repli:].strip() or "Erreur inconnue"
+
+
 # ─── Pipeline principal ──────────────────────────────────────────
 
 def executer_import_masse(tache_id, parametres, _worker_ctx=None):
@@ -847,7 +899,12 @@ def executer_import_masse(tache_id, parametres, _worker_ctx=None):
                             except Exception as e_del:
                                 log(f"    -> Erreur suppression FLAC source : {e_del}")
                     else:
-                        err = proc.stderr[-200:] if proc.stderr else "Erreur inconnue"
+                        # FIX lot 2026.12.10-C : l'ancienne tranche
+                        # stderr[-200:] tombait le plus souvent sur des
+                        # statistiques et coupait la vraie cause en plein
+                        # milieu — on extrait les lignes d'erreur complètes
+                        # (voir _resume_erreur_ffmpeg ci-dessus).
+                        err = _resume_erreur_ffmpeg(proc.stderr)
                         log(f"  [{i}/{len(flac_files)}] {flac_path.name} -> ERREUR ffmpeg : {err}")
                 except FileNotFoundError:
                     log("  ERREUR : ffmpeg non trouvé. Installez avec 'sudo apt install ffmpeg'")
