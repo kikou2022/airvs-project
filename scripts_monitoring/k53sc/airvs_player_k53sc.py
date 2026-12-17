@@ -22,6 +22,10 @@ NB_TITRES_FLUX_ACTIF = 10
 FLUX_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flux_radio.json")
 ALSA_DEVICE = "hw:CARD=PCH,DEV=0"
 SOCKET_PATH = "/tmp/mpv_radio_socket_k53sc"
+# Nœud ALSA correspondant à ALSA_DEVICE ci-dessus (carte 0 = "PCH",
+# périphérique 0, lecture : pcmC0D0p — cf. aplay -l). Utilisé par la garde
+# anti-mpv-fantôme au démarrage. Si ALSA_DEVICE change, mettre à jour aussi.
+ALSA_DEVICE_NODE = "/dev/snd/pcmC0D0p"
 
 def _lire_flux_config():
     """Lit le fichier flux_radio.json et retourne l'URL du flux actif."""
@@ -52,6 +56,25 @@ def _lire_flux_config():
 
     # Fallback : URL par défaut
     return config_defaut["flux_disponibles"][0]["url"]
+
+def _peripherique_audio_libre():
+    """Vérifie que le périphérique audio n'est pas déjà tenu par un autre processus.
+
+    Cas typique (constaté le 2026-12-17) : un mpv « fantôme » survit à un arrêt
+    et garde le nœud ALSA ouvert ; chaque redémarrage échoue alors en silence
+    (« Device or resource busy », mpv exit 2) et la boucle systemd
+    Restart=always relance toutes les ~11 s sans jamais réussir.
+    Retourne False si le nœud est tenu ; True s'il est libre — ou si fuser
+    est absent (garde passive : mpv signalera alors l'erreur lui-même).
+    """
+    try:
+        rc = subprocess.run(
+            ["fuser", "-s", ALSA_DEVICE_NODE],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ).returncode
+    except FileNotFoundError:
+        return True
+    return rc != 0
 
 # ─── Configuration Base de données ─────────────────────────────────────
 DB_CONFIG = {
@@ -213,6 +236,11 @@ def main():
         print("[ERREUR] Aucune URL de flux trouvée dans la configuration. Arrêt.", flush=True)
         sys.exit(1)
 
+    if not _peripherique_audio_libre():
+        print(f"[ERREUR] Périphérique audio déjà occupé ({ALSA_DEVICE_NODE}) — probable mpv fantôme.", flush=True)
+        print("[ERREUR] Voir : fuser -v /dev/snd/pcmC0D0p  puis  pgrep -af mpv  (tuer le processus fautif).", flush=True)
+        sys.exit(1)
+
     manage_daily_playlist()
 
     if os.path.exists(SOCKET_PATH):
@@ -222,10 +250,15 @@ def main():
             time.sleep(1)
             os.remove(SOCKET_PATH)
 
+    # --quiet (et NON --really-quiet) : la ligne d'état « A: 00:08:57 /
+    # 00:09:11 (97%) Cache: ... » est supprimée — constat 17/12 14:19 : sans
+    # --quiet elle floodait journald à ~10 lignes/s — mais les ERREURS mpv
+    # (ao/alsa « Device or resource busy », etc.) restent affichées, ce que
+    # --really-quiet étouffait (pannes muettes, incident du matin).
     cmd = [
         "mpv",
         "--no-video",
-        "--really-quiet",
+        "--quiet",
         "--ao=alsa",
         f"--audio-device=alsa/{ALSA_DEVICE}",
         f"--input-ipc-server={SOCKET_PATH}",
@@ -235,9 +268,12 @@ def main():
     process = subprocess.Popen(cmd)
 
     socket_ready = False
-    for i in range(15):
+    # 30 s au lieu de 15 : au démarrage à froid du 17/12 (06:17), le premier
+    # mpv n'avait pas créé son socket au bout de 15 s — la détection des
+    # titres a été perdue pour toute la journée qui a suivi.
+    for i in range(30):
         if process.poll() is not None:
-            print("Erreur : mpv s'est arrêté au démarrage.", flush=True)
+            print(f"Erreur : mpv s'est arrêté au démarrage (code {process.returncode}).", flush=True)
             sys.exit(1)
         if os.path.exists(SOCKET_PATH):
             socket_ready = True
@@ -246,11 +282,15 @@ def main():
 
     if not socket_ready:
         print("Info : Détection des titres désactivée.", flush=True)
-        process.wait() 
+        code_attente = process.wait()
+        if code_attente != 0:
+            print(f"[ERREUR] mpv s'est arrêté en lecture (code {code_attente}).", flush=True)
+            sys.exit(1)
         sys.exit(0)
 
     print("Lecture du flux en cours (Mode Résilient + Historique)...", flush=True)
 
+    echec_mpv = False
     try:
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.connect(SOCKET_PATH)
@@ -259,8 +299,14 @@ def main():
         client.sendall((json.dumps(request) + "\n").encode())
 
         while True:
-            if process.poll() is not None:
-                print("Fin du flux.", flush=True)
+            code_mpv = process.poll()
+            if code_mpv is not None:
+                if code_mpv == 0:
+                    print("Fin du flux.", flush=True)
+                else:
+                    libelle = f"tué par le signal {-code_mpv}" if code_mpv < 0 else f"code {code_mpv}"
+                    print(f"[ERREUR] mpv s'est arrêté prématurément ({libelle}).", flush=True)
+                    echec_mpv = True
                 break
 
             # ── Vérification changement de jour (midnight rollover) ──
@@ -301,7 +347,10 @@ def main():
                 pass
     except Exception as e:
         print(f"Erreur canal de communication : {e}", flush=True)
-        process.wait()
+        code_mpv = process.wait()
+        if code_mpv != 0:
+            print(f"[ERREUR] mpv s'est arrêté (code {code_mpv}).", flush=True)
+            echec_mpv = True
     finally:
         # NOUVEAU : kill() au lieu de terminate() pour garantir la libération des ressources si le script plante violemment
         if process.poll() is None:
@@ -315,6 +364,11 @@ def main():
             os.remove(SOCKET_PATH)
         if db_connection and db_connection.is_connected(): 
             db_connection.close()
+
+    # Le journal dit la vérité : panne mpv → exit 1 (unit failed côté
+    # systemd, distinguable d'une fin de flux légitime → exit 0).
+    if echec_mpv:
+        sys.exit(1)
 
 
 # ════════════════════════════════════════════════════════════════════
