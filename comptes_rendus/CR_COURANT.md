@@ -2,121 +2,178 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour** : 10/12/2026 (soir) — **LOTS 2026.12.10-A + 10-B CLOS
-> (chaîne promotion piges, poussés 10/12 — code `55d4069`, CR `4b6604a`) ·
-> LOT 2026.12.10-C LIVRÉ : extraction de la vraie erreur ffmpeg dans la
-> conversion FLAC (Import & Validation) — EN ATTENTE D'APPLICATION** ·
-> **Base git** : `4b6604a` = dernier commit poussé sur GitHub au 10/12
-> (soir) · Rédaction : session agent IA
+> **Mis à jour** : 17/12/2026 (fin d'après-midi) — **LOT 2026.12.17-A
+> LIVRÉ : promotion multi-heures d'une pige en podcast (début/fin en
+> heures réelles, concaténation des fichiers horaires) — EN ATTENTE
+> D'APPLICATION** · lots 2026.12.10-A/B CLOS (chaîne promotion, poussés
+> 10/12 — code `55d4069`, CR `4b6604a`) · lot 2026.12.10-C livré (erreur
+> ffmpeg FLAC) TOUJOURS EN ATTENTE D'APPLICATION · **Base git** :
+> `db90674` (17/12) = dernier commit poussé sur GitHub · Rédaction :
+> session agent IA
 
-## Dernière étape — Extraction de la vraie erreur ffmpeg, conversion FLAC (lot 2026.12.10-C)
+## Dernière étape — Promotion multi-heures d'une pige en podcast (lot 2026.12.17-A)
 
-### 1. Le bug constaté
+### 1. Le besoin (cadré avec l'exploitant le 17/12)
 
-- Problème de conversion FLAC -> MP3 dans **Import & Validation**
-  (`import_masse.py`, étape 0 « CONVERSION FLAC -> MP3 ») : quand ffmpeg
-  échoue, le journal n'affiche que `ERREUR ffmpeg : <stderr[-200:]>` —
-  une tranche arbitraire (statistiques de progression coupées en plein
-  milieu de ligne) qui **masque la cause réelle**. Diagnostic impossible
-  tant que le message n'est pas lisible : c'est l'objet de ce lot.
+- Promouvoir en podcast un épisode qui **dépasse une heure pleine, voire
+  deux heures pleines**, avec une **durée précisée en amont**. Cas nominal
+  donné par l'exploitant : début **20h07**, fin **21h03** — l'objectif est
+  d'**éviter les coupures dans les morceaux non terminés à l'heure pleine**.
+- Les piges étant des fichiers horaires (Liquidsoap `reopen_when = { 0m }`,
+  un fichier par heure, source 96k), un épisode > 1h couvre forcément
+  plusieurs fichiers horaires consécutifs : il faut les **assembler**.
+- Décisions de cadrage : **192k partout** (statu quo du ré-encodage —
+  l'exploitant assume ~84 Mo/h) ; livraison en **série de patchs + CR**
+  (protocole du 30/11).
 
-### 2. Diagnostic
+### 2. Conception
 
-- Code de conversion relu (import_masse.py, boucle d'étape 0) : commande
-  ffmpeg correcte (`-nostdin -y -vn -map 0:a -codec:a libmp3lame
-  -b:a {bitrate}k`, `text=True`, timeout 300 s) — l'échec est donc
-  environnemental ou fichier (FLAC invalide, montage réseau, permissions,
-  encodeur) et **invisible** à cause du découpage de la stderr.
-- Fix proposé par un autre agent, évaluée puis corrigée sur 3 points :
-  (1) repli par la **tête** (`[:500]` = bannière ffmpeg, inutilisable) →
-  repli par la **queue** ; (2) marqueurs trop étroits et sensibles à la
-  casse (pas de `permission denied`, `conversion failed`, `unknown
-  encoder`, `killed`) → liste élargie, comparaison sans casse ;
-  (3) aucune déduplication (une ligne répétée remplissait seule les 5
-  places).
-- Défauts de même classe repérés, NON traités dans ce lot (périmètre) :
-  `_run_mp3gain` l.616 `(stderr or stdout)[:200]` (repli par la tête,
-  encore) ; collision potentielle de stems en import récursif (deux FLAC
-  de même nom dans des sous-dossiers → même chemin MP3 temporaire,
-  écrasement) — à reprendre si le journal le révèle.
-- **Ce lot ne corrige PAS la conversion elle-même** (volontaire) : il
-  rend l'erreur lisible et actionnable ; le correctif de fond sera le lot
-  suivant, guidé par le message révélé.
+- **Saisie** (modal de promotion, onglet Piges) : « Début » en **heure
+  réelle** (ex `20:07:00`) ou en offset (≤ `01:00:00`, interprétation
+  auto NON destructive — l'ancien handler blur réécrivait le champ) ;
+  « Fin » au choix **heure réelle** (défaut, ex `21:03:00`, **passage de
+  minuit géré** : 23:30 → 00:15) ou **durée** (`02:00:00` possible).
+- **Ligne de couverture en direct** : période, durée, fichiers horaires
+  requis, taille estimée @192k (~84 Mo/h), avertissements (fin pas encore
+  enregistrée, fichier cliqué hors fenêtre, dépassement du garde-fou).
+- **Fenêtre** : de `floor(début)` à `floor(fin − 1 s)` — une fin
+  EXACTEMENT à l'heure pleine n'exige pas le fichier suivant ; une fenêtre
+  traversant minuit référence le fichier `00h00` (etc.) du **lendemain**
+  via une entrée **préfixée par sa date** (`2026-12-18/00h00_…mp3`) —
+  liste du lendemain chargée automatiquement à l'ouverture du modal.
+- **Assemblage** : le worker **concatène** les fichiers horaires (demuxer
+  ffmpeg, fichier liste `/tmp/pige-concat-<tâche>.txt`) **puis** découpe
+  (`-ss`/`-t`) et ré-encode en 192k — tout sur le VPS OVH 1, comme avant.
+- **Rétro-compatible** : `source_files` absent dans la tâche = un seul
+  fichier = comportement d'avant-lot strictement inchangé (mono-fichier
+  sans extrait : copie/fallback ré-encodage inchangés ; extraits courts :
+  mêmes commandes). La colonne base `source_file` garde le **nom nu du
+  premier** fichier couvert ; la liste complète vit dans
+  `taches_planifiees.parametres` (aucun changement de schéma DB).
 
-### 3. Contenu du lot (2 commits, conforme au protocole)
+### 3. Contenu du lot (2 commits, conforme au protocole §4)
 
-- **Commit fix** — `import_masse.py` : helper module
-  `_resume_erreur_ffmpeg(stderr)` : lignes portant un marqueur d'erreur
-  (comparaison sans casse), dédupliquées en conservant l'ordre, plafonnées
-  à 5 ; à défaut de marqueur, repli sur les 600 DERNIERS caractères (la
-  fin contient la cause et le « Conversion failed! » ; le début n'est que
-  la bannière) ; « Erreur inconnue » si stderr vide ; octets décodés
-  défensivement. Branché sur l'échec ffmpeg de l'étape 0 à la place de
-  l'ancienne ligne `proc.stderr[-200:]` (supprimée).
-- **Commit docs(cr)** — remplacement du présent CR (coquille « n doivent »
-  de la section B corrigée au passage).
-- Tests hors-ligne : `test_lot_20261210c.py` — **6/6 source +
-  11/11 comportemental PASS** (stderr synthétiques réalistes, aucun
-  ffmpeg ni réseau requis) : cause rendue entière, preuve du défaut de
-  l'ancienne tranche (cause à plus de 200 caractères de la fin, noyée
-  sous des statistiques), permission denied, unknown encoder, no such
-  file, repli par la queue (bannière exclue), vide/None, dédoublonnage,
-  plafond 5, sans casse, octets.
+- **Commit feat** — 6 fichiers :
+  - `airvs_dashboard_v2/index.html` : section extrait V2 (Début, mode
+    Fin Heure réelle/Durée, ligne de couverture `pp-extract-coverage`).
+  - `airvs_dashboard_v2/static/js/modules/piges-podcasts.js` :
+    conservation de la liste chargée (+ lendemain), calcul de couverture
+    (`_calculerCouverture` : fenêtre, fichiers, offset, taille), validation
+    avant soumission, payload `extract.source_files`, polling modal
+    35 → **60 min** (2h@192k : concat + scp + 3 uploads retentés).
+  - `airvs_dashboard_v2/blueprints/piges.py` : helper
+    `_resoudre_source_files` (entrées nom nu ou date-prefixed lendemain,
+    dates autorisées = promotion/lendemain, anti-traversal, max 8) ;
+    chemins distants transmis à la tâche worker.
+  - `airvs_worker/worker_ubuntu.py` : `_pige_extraire_ou_copier` accepte
+    une **liste** (str = cas historique) — **pré-vérification d'existence
+    par `stat` SSH** (fail fast, message listant les fichiers requis),
+    concat demuxer + découpe, **timeout ffmpeg dynamique**
+    (`max(180, 90 + durée/8)` — les 180 s fixes ne tenaient pas 2h de
+    ré-encodage), helpers `_hms_vers_secondes` / `_lire_seuil_taille_podcast` ;
+    `executer_pige_promote_podcast` lit `source_files`, journalise la
+    fenêtre multi-heures, **garde-fou taille AVANT scp/upload**.
+  - `airvs_dashboard_v2/config.py` + `airvs_worker/worker_ubuntu.py` :
+    versions alignées **`2026.12.17-A`**.
+  - `airvs_worker/config.json.exemple` : `azuracast2.upload_taille_max_mo`
+    (gabarit).
+- **Commit docs(cr)** — remplacement du présent CR.
+- Tests hors-ligne : `test_lot_20261217a.py` — **49/49 PASS** (A :
+  12 vérifications de source/cohérence versions ; B : 24 comportementaux
+  worker avec `_pige_ssh` mocké — concat, fail fast, timeouts, refus
+  multi-sans-extrait, rétro-compat ; B-bis : 7 backend `_resoudre_source_files`
+  — dates, traversal, limites ; C : 23 comportementaux JS sous Node avec
+  mock DOM — 20:07→21:03, heure pleine exacte, 1h/2h pleines, minuit
+  (23:30→00:15, 23:00→01:30), fichiers manquants, durée max 6h, formats).
+  Aucun réseau, aucun ffmpeg, aucune base requis.
 
-### 4. Déploiement et recette
+### 4. Contrainte serveur à traiter : limite 50 Mo d'AzuraCast #2
 
-- Worker uniquement (import_masse est un module du worker) : `git am`
-  des 2 patchs puis redémarrage du worker. **Aucun changement dashboard**
-  — pas de déploiement .39 ni redémarrage Flask.
-- Recette : relancer l'Import & Validation sur le lot de FLAC en cause
-  (execute=true, convert_flac=true). Le journal doit désormais afficher
-  des lignes de cause COMPLÈTES (« ...flac: Invalid data found when
-  processing input », « Permission denied », « No such file or
-  directory », « Unknown encoder 'libmp3lame' »...) à la place de la
-  tranche illisible.
-- Puis transmettre le message révélé (journal worker) : il désignera la
-  cause de fond et le lot suivant la corrigera — candidats : fichier(s)
-  FLAC invalide(s) ; permissions/chemin sur le montage
-  /mnt/stockage_160go ; encodeur absent du build ffmpeg ; collision de
-  stems (import récursif).
-- Succès du lot = erreur lisible et actionnable dans le journal (la
-  conversion elle-même sera traitée au lot suivant).
+- Vigilance déjà consignée au lot 2026.12.10-B : **1h@192k ≈ 84 Mo,
+  2h@192k ≈ 168 Mo > limite 50 Mo** (`NGINX_CLIENT_MAX_BODY_SIZE` /
+  `PHP_MAX_FILE_SIZE`). **Relever la limite AVANT toute promotion longue**,
+  sur le serveur dédié AzuraCast #2 (`web.podcast.2026.airvs.fr`) :
+  1. éditer `/var/azuracast/azuracast.env` ;
+  2. `NGINX_CLIENT_MAX_BODY_SIZE=512M`, `PHP_MAX_FILE_SIZE=512M`,
+     `PHP_MEMORY_LIMIT=512M` (référence : issue AzuraCast #7418) ;
+  3. redémarrer les conteneurs (`./docker.sh restart -d` du dossier
+     `/var/azuracast/www`).
+- Le **garde-fou worker** (`config.json` → `azuracast2.upload_taille_max_mo`,
+  défaut **250 Mo**) refuse AVANT le scp/upload avec un message explicite
+  si le MP3 dépasse — à garder **cohérent** avec la limite serveur.
 
-## Étape précédente 1 — Fix de l'upload AzuraCast #2 (lot 2026.12.10-B, clos)
+### 5. Déploiement et recette (protocole §1/§2)
 
-- Bug : promotion « GINETTE KOLINKA » du 10/12 00:24:05 tuée par
-  `('Connection aborted.', TimeoutError('The write operation timed out'))`
-  — étape 4/7, upload multipart vers AzuraCast #2
-  (`web.podcast.2026.airvs.fr`, 51.79.251.88, hôte distinct du VPS OVH 1).
-- Sémantique établie expérimentalement (serveur muet vs serveur
-  lent-lecteur) : un serveur lent mais qui lit régulièrement ne produit
-  PAS cette erreur ; elle signifie un **arrêt de lecture complet** du
-  corps pendant tout le timeout. Hypothèse principale (non prouvée) :
-  tâches nocturnes AzuraCast (backup/analytique, saturation PHP-FPM) ;
-  à confirmer côté serveur. La .39 écartée (hors de tout chemin de
-  transfert, isolée du web).
-- Fix : `upload_podcast_episode_media()` retente l'upload jusqu'à 3 fois
-  (backoff 30/60 s) sur interruption de connexion ; timeout `(30, T)` ;
-  `progress_cb` trace chaque tentative dans le journal ; les réponses
-  HTTP ne sont jamais retentées ; polling du modal 22 → 35 min.
-- Résultat : recette diurne validée par l'exploitant ; tests 7/7 ; poussé
-  avec le lot A (`55d4069`, CR `4b6604a`). Reste en observation : une
-  promotion en fenêtre nocturne, l'enquête crons/backup sur AzuraCast #2,
-  l'épisode orphelin « GINETTE KOLINKA » (doublon possible) et le
-  nettoyage /tmp de la tâche 50478 (worker + VPS). Vigilance : limite
-  AzuraCast 50 Mo (NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE) pour
-  une pige horaire entière ré-encodée (~84 Mo).
+- Worker ET dashboard cette fois : `git am` des 2 patchs → redémarrage du
+  worker (il lit la repo en place) → `deploy_dashboard_vers_windows.sh` +
+  redémarrage Flask sur .39. **Relever d'abord la limite AzuraCast #2**
+  (§4) si une promotion ≥ ~35 min est prévue en recette.
+- Recette (dans l'ordre) :
+  1. **Rétro-compat** : promotion classique d'un extrait court
+     (ex 10 min sans traversée d'heure) → chaîne identique à avant.
+  2. **Cas nominal** : piges du jour, ouvrir « Promouvoir » sur le fichier
+     20h00 (ou celui du début d'émission), cocher « Extraire un segment »,
+     saisir `20:07:00` → `21:03:00` → la couverture doit afficher
+     « Fichiers : 2 (20:00 + 21:00) · ≈ 77 Mo » ; promouvoir → épisode
+     d'environ 56 min **sans coupure à 21:00**.
+  3. **Une heure pleine** : `21:00:00` → `22:00:00` → « Fichiers : 1
+     (21:00) » (fin pile à l'heure pleine = pas de fichier suivant).
+  4. **Deux heures pleines** : `20:00:00` → `22:00:00` → « Fichiers : 2,
+     ≈ 165 Mo » (nécessite la limite serveur relevée).
+  5. **Minuit** : fichier 23h00, `23:30:00` → `00:15:00` → « 23:00 +
+     00:00 J+1 » (vérifier l'épisode ~45 min).
+  6. **Garde-fou** : extra > seuil config (ex `00:20:00` avec seuil
+     abaissé à 5 Mo en test) → refus AVANT scp, message explicite.
+- Succès du lot = les 6 scénarios ci-dessus ; en cas d'échec d'un seul :
+  `git reset --hard origin/main`, redémarrage worker + re-déploiement
+  .39 (protocole §2.5), rapport.
 
-## Étape précédente 2 — Fix du timeout scp dans la promotion des piges (lot 2026.12.10-A, clos)
+### 6. Points d'attention / limites connues
 
-- Bug : scp de rapatriement tué après 180 s fixes (tâche 50478, 85,7 %
-  reçus au timeout) → corrigé par timeout dynamique
-  `max(300, taille/(256 ko/s)+90)`, `ConnectTimeout=15`, interception
-  diagnostique de `TimeoutExpired` (octets reçus/attendus), timeout
-  upload aligné, polling modal 5 → 22 min.
-- Diagnostic débit livré : `diagnostic_debit_vps.py` — débit mesuré
-  1306 ko/s (10,2 Mbit/s) VPS OVH 1 → worker ; l'échec initial était un
-  état transitoire (159 ko/s effectifs au moment de la tâche 50478).
+- **Heure du jour uniquement** : la fenêtre déborde sur la veille →
+  refusée avec message (promouvoir depuis le fichier de la veille) ; sur
+  le lendemain → OK jusqu'à 8 fichiers (minuit + 7h max, garde 6 h de
+  durée max au frontend).
+- Le champ Début interprète `≤ 01:00:00` comme un **offset** dans le
+  fichier cliqué, au-delà comme une **heure réelle** (même heuristique que
+  l'auto-conversion historique — documentée dans l'info-bulle ; la ligne
+  de couverture rend l'interprétation visible en direct).
+- Le dernier fichier horaire peut être **en cours d'enregistrement**
+  (avertissement si la fin est future) : ffmpeg découpe dans ce qui est
+  déjà écrit — attendre la fin de l'heure pour un épisode complet.
+- Concat + ré-encodage 2h = plusieurs minutes de CPU sur le VPS (timeout
+  SSH dynamique `90 s + durée/8`) ; scp et upload ont des timeouts
+  dynamiques éprouvés (lots 2026.12.10-A/B).
+- `airvs_piges_promotions.extract_start` conserve l'offset **dans la
+  concaténation** (sémantique étendue aux multi-fichiers — informer si
+  requête SQL manuelle sur cette colonne).
+
+## Étape précédente 1 — Extraction de la vraie erreur ffmpeg, conversion FLAC (lot 2026.12.10-C, livré, EN ATTENTE D'APPLICATION)
+
+- Import & Validation (`import_masse.py`, étape 0) : le journal n'affichait
+  que `stderr[-200:]` (tranche arbitraire) qui masquait la cause réelle.
+- Fix : helper `_resume_erreur_ffmpeg(stderr)` — lignes avec marqueur
+  d'erreur (sans casse, liste élargie), dédupliquées, plafond 5 ; repli
+  par la QUEUE (600 derniers caractères) — la tête n'est que la bannière
+  ffmpeg. Tests 6/6 source + 11/11 comportemental.
+- **Ce lot ne corrige pas la conversion elle-même** : il rend l'erreur
+  lisible ; le correctif de fond sera le lot D, guidé par le message révélé
+  (candidats : FLAC invalide, permissions/chemin /mnt/stockage_160go,
+  encodeur absent, collision de stems). Déploiement worker seul.
+
+## Étape précédente 2 — Chaîne promotion piges durcie (lots 2026.12.10-A + 10-B, clos)
+
+- **10-A** : scp de rapatriement tué après 180 s fixes (tâche 50478) →
+  timeout dynamique `max(300, taille/(256 ko/s)+90)`, `ConnectTimeout=15`,
+  interception diagnostique de `TimeoutExpired` (octets reçus/attendus) ;
+  diagnostic débit livré (`diagnostic_debit_vps.py`, 1306 ko/s mesurés).
+- **10-B** : upload AzuraCast #2 tué par arrêt de lecture du serveur
+  (constat 10/12 00h24) → retry ×3 (backoff 30/60 s) sur interruption de
+  connexion, timeout `(30, T)`, `progress_cb` tracée, polling 22 → 35 min.
+- Recette diurne validée ; poussés 10/12 (`55d4069`, CR `4b6604a`).
+  Restes en observation : promotion nocturne, enquête crons/backup sur
+  AzuraCast #2 (51.79.251.88), épisode orphelin « GINETTE KOLINKA »,
+  nettoyage /tmp de la tâche 50478 (worker + VPS).
 
 ## État Phase 21
 
@@ -125,17 +182,18 @@
   **21.7 : P1 CLOSE · P2 VALIDÉE (a→e)** ; op DB genre CLOSE ; **lots
   2026.11.30-A + 30-B CLOS (poussés 01/12, `d046214`)** ; **lots
   2026.12.10-A + 10-B CLOS (chaîne promotion piges — poussés 10/12,
-  code `55d4069`, CR `4b6604a`)** ; **lot 2026.12.10-C (erreur ffmpeg
-  FLAC, Import & Validation) LIVRÉ, EN ATTENTE D'APPLICATION** ; P3
-  ensuite ; reste 21.6 (~2-3 j) ; **21.5 mis de côté** (jumeaux AzuraCast
-  + fusion genres à cadrer). GF3 (indexes) + comptage `IN_AZURACAST` =
-  op DB sur .30/.39 ; GF5 partiel.
-- **Prochaines étapes** : (1) appliquer et recetter le lot C, relancer
-  l'Import & Validation sur les FLAC en cause, relever le message ffmpeg
-  révélé → lot D (correctif de fond de la conversion) ; (2) observation
-  d'une promotion nocturne + enquête crons/backup sur AzuraCast #2
-  (51.79.251.88), vérif de l'épisode orphelin « GINETTE KOLINKA » et
-  nettoyage /tmp 50478 (worker + VPS) ; (3) jumeaux AzuraCast 27418
-  (volet 21.5) ; (4) runs journaliers 21.4-a puis bascule execution ;
-  (5) **21.7 P3** (onglet « Fichier » du modal — le fix `s.path` est
-  déjà en place), annexe A, P4 ; (6) 21.6. 21.5 : hors lot courant.
+  `55d4069`, CR `4b6604a`)** ; **lot 2026.12.10-C livré, EN ATTENTE
+  D'APPLICATION** ; **lot 2026.12.17-A (promotion multi-heures) LIVRÉ,
+  EN ATTENTE D'APPLICATION** ; P3 ensuite ; reste 21.6 (~2-3 j) ; **21.5
+  mis de côté** (jumeaux AzuraCast + fusion genres à cadrer). GF3
+  (indexes) + comptage `IN_AZURACAST` = op DB sur .30/.39 ; GF5 partiel.
+- **Prochaines étapes** : (1) appliquer et recetter le lot 2026.12.17-A
+  (commencer par relever la limite AzuraCast #2, §4) ; (2) appliquer et
+  recetter le lot 2026.12.10-C, relancer l'Import & Validation sur les
+  FLAC en cause, relever le message ffmpeg révélé → lot D ; (3)
+  observation d'une promotion nocturne + enquête crons/backup AzuraCast
+  #2, vérif de l'épisode orphelin « GINETTE KOLINKA » et nettoyage /tmp
+  50478 (worker + VPS) ; (4) jumeaux AzuraCast 27418 (volet 21.5) ;
+  (5) runs journaliers 21.4-a puis bascule execution ; (6) **21.7 P3**
+  (onglet « Fichier » du modal — le fix `s.path` est déjà en place),
+  annexe A, P4 ; (7) 21.6. 21.5 : hors lot courant.
