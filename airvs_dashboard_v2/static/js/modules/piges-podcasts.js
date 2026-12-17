@@ -359,6 +359,16 @@
         };
     }
 
+    // Lot 2026.12.17-B : l'aide du champ Fin suit le mode choisi
+    // (heure réelle vs durée) — auparavant figée sur « heure de fin réelle ».
+    function _majHintFin() {
+        var el = document.getElementById('pp-extract-end-hint');
+        if (!el) return;
+        el.textContent = document.getElementById('pp-end-mode-horloge').checked
+            ? 'Heure de fin réelle (ex 21:03:00) — passage de minuit géré'
+            : 'Durée de l\'épisode comptée depuis le début (ex 00:56:00)';
+    }
+
     function _majCouverture() {
         var el = document.getElementById('pp-extract-coverage');
         if (!el) return;
@@ -373,11 +383,16 @@
             el.innerHTML = '<span class="text-danger">✗ ' + c.erreurs.join(' · ') + '</span>';
             return;
         }
+        // Lot 2026.12.17-B : « Fichiers : 2 » prêtait à confusion (compris comme
+        // 2 fichiers livrés). Nouveau libellé : N = fichiers horaires SOURCES
+        // à assembler côté worker ; le livré reste TOUJOURS 1 épisode MP3.
+        var nbFichiers = c.fichiers.length;
         var html = 'Période : <b>' + _formatHeureHorloge(c.startWallSec) + ' → ' + _formatHeureHorloge(c.endWallSec)
             + '</b> (' + formatDuration(c.durationSec) + ')'
-            + ' · Fichiers : <b>' + c.fichiers.length + '</b> (' + c.fichiers.map(function(f) {
+            + ' · Sources : <b>' + nbFichiers + '</b> fichier' + (nbFichiers > 1 ? 's' : '') + ' horaire' + (nbFichiers > 1 ? 's' : '')
+            + ' (' + c.fichiers.map(function(f) {
                 return extraireHeure(f) + (String(f).indexOf('/') >= 0 ? ' J+1' : '');
-            }).join(' + ') + ')'
+            }).join(' + ') + ') assemblé' + (nbFichiers > 1 ? 's' : '') + ' → <b>1 épisode</b>'
             + ' · ≈ <b>' + c.tailleMo.toFixed(0) + ' Mo</b> @192k';
         if (c.avertissements.length) {
             html += '<br><span class="text-warning">⚠ ' + c.avertissements.join(' · ') + '</span>';
@@ -410,6 +425,7 @@
         document.getElementById('pp-end-mode-horloge').checked = true;
         document.getElementById('pp-end-mode-duree').checked = false;
         document.getElementById('pp-extract-end').value = finDefaut;
+        _majHintFin();  // lot 2026.12.17-B : réinitialise l'aide du champ Fin
 
         // Mettre à jour le hint avec l'heure de début du fichier
         var hintEl = document.getElementById('pp-extract-start-hint');
@@ -454,7 +470,10 @@
         document.getElementById(id).addEventListener('input', _majCouverture);
     });
     ['pp-end-mode-horloge', 'pp-end-mode-duree'].forEach(function(id) {
-        document.getElementById(id).addEventListener('change', _majCouverture);
+        document.getElementById(id).addEventListener('change', function() {
+            _majHintFin();  // lot 2026.12.17-B : l'aide suit le mode
+            _majCouverture();
+        });
     });
 
     document.getElementById('pp-artwork-file').addEventListener('change', async function() {
