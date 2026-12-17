@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.11.30-A"  # FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.12.17-A"  # FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -6994,36 +6994,134 @@ def _pige_ssh(remote_cmd, timeout=30):
     return resultat
 
 
-def _pige_extraire_ou_copier(remote_source, remote_output, extract):
+def _hms_vers_secondes(valeur):
+    """Lot 2026.12.17-A — Convertit "HH:MM:SS" en secondes (None si invalide)."""
+    m = re.match(r'^(\d{1,2}):(\d{2}):(\d{2})$', str(valeur or '').strip())
+    if not m:
+        return None
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+
+
+def _lire_seuil_taille_podcast():
+    """Lot 2026.12.17-A — Seuil d'upload podcast en Mo, lu dans config.json
+    (section azuracast2, clé upload_taille_max_mo ; défaut 250).
+
+    Ce seuil doit rester COHÉRENT avec la limite réelle d'AzuraCast #2
+    (NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE dans azuracast.env —
+    procédure de relève dans le CR du lot 2026.12.17-A). Un épisode
+    1h@192k ≈ 84 Mo, 2h@192k ≈ 168 Mo : la limite par défaut d'AzuraCast
+    (50 Mo) DOIT être relevée côté serveur pour les promotions longues.
+    """
+    try:
+        if os.path.exists(CONFIG_JSON):
+            with open(CONFIG_JSON, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+            v = (cfg.get('azuracast2') or {}).get('upload_taille_max_mo')
+            if isinstance(v, (int, float)) and v > 0:
+                return float(v)
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"[CONFIG] Erreur lecture seuil taille podcast : {e}")
+    return 250.0
+
+
+def _pige_extraire_ou_copier(remote_sources, remote_output, extract, tache_id=None):
     """Prépare le MP3 sur le VPS OVH 1 : découpe ffmpeg si extract.enabled,
     sinon ré-encodage complet (normalise les frames, évite les fichiers
     bruts Icecast/Liquidsoap mal formés). Utilisé par PIGE_EXTRACT et
     PIGE_PROMOTE_PODCAST.
 
+    Lot 2026.12.17-A — promotion multi-heures : `remote_sources` accepte
+    désormais une source unique (str, comportement historique inchangé) ou
+    une LISTE de fichiers horaires consécutifs. Avec plusieurs sources :
+    concaténation (demuxer ffmpeg, fichier liste /tmp) PUIS découpe — un
+    épisode 20:07→21:03 couvre les fichiers 20h00 + 21h00 sans coupure à
+    l'heure pleine. La concaténation exige un extrait activé (start/durée) :
+    promouvoir plusieurs fichiers sans découpe n'a pas de sens (le worker
+    refuse explicitement).
+
     Args:
-        remote_source: chemin complet du MP3 source sur le VPS OVH 1
+        remote_sources: chemin complet (str) ou liste de chemins sur le VPS OVH 1
         remote_output: chemin complet du fichier de sortie sur le VPS OVH 1
         extract: dict {enabled, start_time, duration} ou None/{}
+        tache_id: pour nommer le fichier liste de concat (nettoyage /tmp)
 
     Returns: dict {size_bytes, duration_sec} du fichier produit.
     """
+    # ── Normalisation en liste + validation des chemins ──
+    if isinstance(remote_sources, (str, bytes)):
+        remote_sources = [remote_sources]
+    remote_sources = [str(s) for s in remote_sources if s]
+    if not remote_sources:
+        raise ValueError("Aucun fichier source fourni")
+    for s in remote_sources:
+        if not s.startswith(PIGES_BASE_PATH):
+            raise ValueError(f"source_file doit être sous {PIGES_BASE_PATH} : {s}")
+
     extract = extract or {}
+
+    # ── Pré-vérification d'existence (fail fast) ──
+    # Lot 2026.12.17-A : un fichier horaire absent (fenêtre déborde sur une
+    # heure non enregistrée, nettoyage 7 jours, etc.) produisait avant une
+    # erreur ffmpeg opaque. stat renvoie un message explicite par fichier.
+    stat_cmd = "stat -c%s " + " ".join(shlex.quote(s) for s in remote_sources)
+    try:
+        _pige_ssh(stat_cmd, timeout=30)
+    except RuntimeError as e:
+        raise RuntimeError(
+            f"Fichier(s) source introuvable(s) sur le VPS OVH 1 — vérifier la "
+            f"fenêtre Début→Fin (fichiers requis : {', '.join(remote_sources)}) : {e}"
+        )
+
+    # ── Découpe éventuelle : validations de format ──
+    dur_sec = None
     if extract.get("enabled"):
         start_time = extract.get("start_time", "00:00:00")
         duration = extract.get("duration", "00:10:00")
         if not re.match(r'^\d{1,2}:\d{2}:\d{2}$', start_time) or not re.match(r'^\d{1,2}:\d{2}:\d{2}$', duration):
             raise ValueError("Format start_time/duration invalide (attendu HH:MM:SS)")
+        dur_sec = _hms_vers_secondes(duration)
+        if dur_sec is None or dur_sec <= 0:
+            raise ValueError("duration doit être supérieure à 00:00:00")
+    elif len(remote_sources) > 1:
+        raise ValueError(
+            "Plusieurs fichiers horaires fournis sans extrait activé — "
+            "la promotion multi-heures exige start_time + duration"
+        )
+
+    if extract.get("enabled"):
+        start_time = extract.get("start_time", "00:00:00")
+        duration = extract.get("duration", "00:10:00")
         # La durée ffprobe n'est qu'informative : elle ne doit jamais faire
         # échouer toute la chaîne (ffmpeg/cp + upload) si le MP3 a une
         # structure de frame inhabituelle. "|| echo 0" garantit que la
         # commande complète réussit toujours et que duration_sec retombe à 0.
-        remote_cmd = (
-            f"ffmpeg -y -i {shlex.quote(remote_source)} "
-            f"-ss {shlex.quote(start_time)} -t {shlex.quote(duration)} "
-            f"-c:a libmp3lame -b:a 192k {shlex.quote(remote_output)} "
-            f"2>&1 && stat -c%s {shlex.quote(remote_output)} "
+        probe_cmd = (
+            f"stat -c%s {shlex.quote(remote_output)} "
             f"&& (ffprobe -v error -show_entries format=duration -of csv=p=0 {shlex.quote(remote_output)} || echo 0)"
         )
+        if len(remote_sources) == 1:
+            # Comportement historique (avant lot 2026.12.17-A), inchangé.
+            remote_cmd = (
+                f"ffmpeg -y -i {shlex.quote(remote_sources[0])} "
+                f"-ss {shlex.quote(start_time)} -t {shlex.quote(duration)} "
+                f"-c:a libmp3lame -b:a 192k {shlex.quote(remote_output)} "
+                f"2>&1 && {probe_cmd}"
+            )
+        else:
+            # ── Concaténation multi-heures (lot 2026.12.17-A) ──
+            # Fichier liste du demuxer concat : une ligne "file '<chemin>'"
+            # par fichier horaire, dans l'ordre chronologique fourni par le
+            # dashboard. Les noms de piges ne contiennent ni espace ni quote
+            # (validés côté dashboard), shlex.quote protège au premier niveau.
+            concat_list = f"/tmp/pige-concat-{tache_id or 'x'}.txt"
+            lignes = " ".join(shlex.quote(f"file '{s}'") for s in remote_sources)
+            remote_cmd = (
+                f"printf '%s\\n' {lignes} > {shlex.quote(concat_list)} && "
+                f"ffmpeg -y -f concat -safe 0 -i {shlex.quote(concat_list)} "
+                f"-ss {shlex.quote(start_time)} -t {shlex.quote(duration)} "
+                f"-c:a libmp3lame -b:a 192k {shlex.quote(remote_output)} "
+                f"2>&1 && {probe_cmd} && rm -f {shlex.quote(concat_list)}"
+            )
     else:
         # Copie directe (instantané, 0% CPU) avec fallback ré-encodage.
         # Les MP3 bruts issus d'Icecast/Liquidsoap ont parfois une structure
@@ -7035,17 +7133,21 @@ def _pige_extraire_ou_copier(remote_source, remote_output, extract):
         probe_cmd = f"stat -c%s {shlex.quote(remote_output)} && (ffprobe -v error -show_entries format=duration -of csv=p=0 {shlex.quote(remote_output)} || echo 0)"
         remote_cmd = (
             # Tentative 1 : copie de flux (instantané, 0% CPU)
-            f"ffmpeg -y -err_detect ignore_err -i {shlex.quote(remote_source)} "
+            f"ffmpeg -y -err_detect ignore_err -i {shlex.quote(remote_sources[0])} "
             f"-c copy -fflags +genpts {shlex.quote(remote_output)} "
             f"2>&1 && {probe_cmd} "
             # Fallback : si la copie échoue ou produit un fichier vide,
             # ré-encodage complet (reconstruit des frames propres)
-            f"|| (ffmpeg -y -i {shlex.quote(remote_source)} "
+            f"|| (ffmpeg -y -i {shlex.quote(remote_sources[0])} "
             f"-c:a libmp3lame -b:a 192k {shlex.quote(remote_output)} "
             f"2>&1 && {probe_cmd})"
         )
 
-    resultat = _pige_ssh(remote_cmd, timeout=180)  # ffmpeg peut prendre du temps sur 1h de son
+    # Timeout dynamique (lot 2026.12.17-A) : les 180 s fixes convenaient à un
+    # fichier horaire, mais un ré-encodage 192k de 2h de son concaténé
+    # nécessite davantage. Vitesse d'encodage présumée ≥ 8× temps réel.
+    ffmpeg_timeout = 180 if dur_sec is None else max(180, 90 + dur_sec // 8)
+    resultat = _pige_ssh(remote_cmd, timeout=ffmpeg_timeout)
     lignes = [l for l in (resultat.stdout or "").strip().splitlines() if l.strip()]
     # Les 2 dernières lignes utiles sont : taille, puis durée (ffmpeg peut logger avant)
     size_bytes = int(lignes[-2]) if len(lignes) >= 2 else 0
@@ -7116,8 +7218,10 @@ def executer_pige_promote_podcast(tache_id, parametres):
 
     Paramètres JSON (cf. app.py /api/piges/promote) :
       - promo_id : ID de la ligne airvs_piges_promotions associée
-      - source_file : chemin complet sur le VPS OVH 1
-      - extract : {enabled, start_time, duration} ou absent
+      - source_file : chemin complet sur le VPS OVH 1 (premier fichier couvert)
+      - source_files : LISTE des chemins complets (lot 2026.12.17-A, promotion
+        multi-heures — concaténée par le worker si > 1 élément ; rétro-compatible)
+      - extract : {enabled, start_time, duration, source_files?} ou absent
       - podcast_metadata : {podcast_id, title, description, episode_number,
                              season_number, publish_date, explicit}
       - artwork_windows_path : chemin Windows de l'artwork uploadé (optionnel)
@@ -7127,8 +7231,15 @@ def executer_pige_promote_podcast(tache_id, parametres):
 
     promo_id = parametres.get("promo_id")
     source_file = parametres.get("source_file", "")
-    if not source_file.startswith(PIGES_BASE_PATH):
-        raise ValueError(f"source_file doit être sous {PIGES_BASE_PATH}")
+    # Lot 2026.12.17-A : liste des fichiers horaires couverts par la fenêtre
+    # Début→Fin (rétro-compatible : source_files absent → [source_file]).
+    source_files = parametres.get("source_files") or ([source_file] if source_file else [])
+    if isinstance(source_files, str):
+        source_files = [source_files]
+    if not source_files:
+        raise ValueError("source_file/source_files manquant")
+    # (validation « sous PIGES_BASE_PATH » déléguée à _pige_extraire_ou_copier,
+    #  qui vérifie chaque entrée de la liste)
 
     meta = parametres.get("podcast_metadata", {})
     podcast_id = meta.get("podcast_id")
@@ -7144,9 +7255,19 @@ def executer_pige_promote_podcast(tache_id, parametres):
             _piges_promotions_update(promo_id, status='en_cours')
 
         # 1) Préparation du MP3 sur le VPS OVH 1 (découpe ou copie)
+        #    Lot 2026.12.17-A : la préparation peut CONCATÉNER plusieurs
+        #    fichiers horaires (épisode multi-heures, ex 20:07→21:03 =
+        #    fichiers 20h00 + 21h00) avant la découpe.
         remote_tmp = f"/tmp/podcast-promote-{tache_id}.mp3"
-        logger(tache_id, "Préparation du MP3 sur le VPS OVH 1...")
-        infos_mp3 = _pige_extraire_ou_copier(source_file, remote_tmp, parametres.get("extract"))
+        if len(source_files) > 1:
+            logger(tache_id, f"Promotion multi-heures : {len(source_files)} fichiers horaires concaténés :")
+            for s in source_files:
+                logger(tache_id, f"  source : {s}")
+        else:
+            logger(tache_id, "Préparation du MP3 sur le VPS OVH 1...")
+        infos_mp3 = _pige_extraire_ou_copier(
+            source_files, remote_tmp, parametres.get("extract"), tache_id=tache_id
+        )
 
         # ⚠️ Vérification que le MP3 produit n'est pas vide (ffmpeg peut produire
         # un fichier 0 octets si start_time > durée source, duration=00:00:00, etc.)
@@ -7157,6 +7278,26 @@ def executer_pige_promote_podcast(tache_id, parametres):
                 f"verifier start_time/duration vs duree source"
             )
         logger(tache_id, f"MP3 pret : {infos_mp3['size_bytes']} octets, {infos_mp3.get('duration_sec', '?')} s")
+
+        # 1 bis) Garde-fou taille (lot 2026.12.17-A) : un épisode multi-heures
+        # à 192k pèse ~84 Mo/h (2h ≈ 168 Mo). Le seuil (config.json
+        # azuracast2.upload_taille_max_mo, défaut 250 Mo) doit rester cohérent
+        # avec la limite réelle d'AzuraCast #2 (NGINX_CLIENT_MAX_BODY_SIZE /
+        # PHP_MAX_FILE_SIZE dans azuracast.env — procédure CR lot 2026.12.17-A).
+        # On refuse AVANT le scp/upload pour ne pas gaspiller un long transfert
+        # qui se solderait par un HTTP 413 côté serveur.
+        seuil_mo = _lire_seuil_taille_podcast()
+        taille_mo = infos_mp3["size_bytes"] / (1024 * 1024)
+        if taille_mo > seuil_mo:
+            raise RuntimeError(
+                f"MP3 produit ({taille_mo:.0f} Mo) au-dessus du seuil autorisé "
+                f"({seuil_mo:.0f} Mo — config.json azuracast2.upload_taille_max_mo). "
+                f"Réduire la durée de l'extrait, ou relever le seuil ET la limite "
+                f"d'upload AzuraCast #2 (NGINX_CLIENT_MAX_BODY_SIZE / "
+                f"PHP_MAX_FILE_SIZE dans azuracast.env — procédure CR lot "
+                f"2026.12.17-A). MP3 conservé pour inspection : {remote_tmp}"
+            )
+        logger(tache_id, f"Taille MP3 : {taille_mo:.1f} Mo (seuil {seuil_mo:.0f} Mo)")
 
         # 2) Rapatriement du MP3 vers Ubuntu Studio (scp) — le worker a besoin
         #    du fichier en local pour l'uploader vers Azuracast #2 (upload API,

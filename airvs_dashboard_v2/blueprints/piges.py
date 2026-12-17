@@ -43,6 +43,51 @@ from blueprints.auth import login_requis
 piges_bp = Blueprint('piges_bp', __name__)
 
 
+def _resoudre_source_files(entries, source_date, base_path):
+    """Lot 2026.12.17-A — Valide les entrées extract.source_files et retourne
+    (remote_paths, noms_nus).
+
+    Chaque entrée est soit :
+      - un nom de fichier seul ("20h00_00_+0100.mp3") → date de la promotion ;
+      - un nom PRÉFIXÉ par une date ("2026-12-18/00h00_00_+0100.mp3") →
+        lendemain de la promotion, pour une fenêtre traversant minuit
+        (ex 23:30→00:15 = fichier 23h00 du jour + 00h00 du lendemain).
+
+    Sécurité : aucune entrée ne doit contenir "..", "\\" ou un composant de
+    chemin supplémentaire ; la date préfixée ne peut être que celle de la
+    promotion ou son lendemain. Maximum 8 fichiers horaires.
+
+    Raises ValueError (message utilisateur) si une entrée est invalide.
+    """
+    if not isinstance(entries, list):
+        raise ValueError("extract.source_files doit être une liste de noms de fichiers")
+    try:
+        lendemain = (datetime.strptime(source_date, '%Y-%m-%d').date() + timedelta(days=1)).isoformat()
+    except ValueError:
+        raise ValueError("source_date invalide (attendu YYYY-MM-DD)")
+    remote_paths = []
+    noms_nus = []
+    for entree in entries:
+        entree = str(entree).strip()
+        if not entree:
+            continue
+        m = re.match(r'^(?:(\d{4}-\d{2}-\d{2})/)?([^/\\]+)$', entree)
+        if not m or '..' in entree or '\\' in entree:
+            raise ValueError(f"entrée source_files invalide : {entree!r}")
+        date_fichier = m.group(1) or source_date
+        if date_fichier not in (source_date, lendemain):
+            raise ValueError(
+                f"date de fichier invalide dans source_files : {date_fichier!r} "
+                f"(autorisés : {source_date} ou {lendemain})"
+            )
+        nom = m.group(2)
+        remote_paths.append(f"{base_path}/{date_fichier}/{nom}")
+        noms_nus.append(nom)
+    if len(remote_paths) > 8:
+        raise ValueError("extract.source_files : 8 fichiers horaires maximum")
+    return remote_paths, noms_nus
+
+
 def _worker_task_proxy(type_action, parametres, timeout=20):
     """Insère une tâche pour le worker Ubuntu et attend son résultat JSON.
     Version générique factorisée depuis _audience_proxy — réutilisable par
@@ -241,6 +286,16 @@ def api_piges_promote():
     if not publish_date:
         return jsonify({"error": "publish_date est obligatoire"}), 400
 
+    # ─── Lot 2026.12.17-A : promotion multi-heures ───
+    # Le frontend fournit la liste COMPLÈTE des fichiers horaires couverts par
+    # la fenêtre Début→Fin (ex 20:07→21:03 = fichiers 20h00 + 21h00 ; une
+    # fenêtre traversant minuit référence le fichier 00h00 du LENDEMAIN via
+    # une entrée préfixée par sa date). Le worker les concatène (ffmpeg)
+    # avant la découpe. `source_file` reste le PREMIER fichier de la fenêtre
+    # (rétro-compatibilité + colonne de suivi en base, nom nu sans date).
+    # (La validation et la construction des chemins se font après le choix du
+    #  base_path, cf. _resoudre_source_files plus bas.)
+
     # Normalisation : accepte soit "YYYY-MM-DDTHH:MM" (ancien format brut du
     # <input type="datetime-local">), soit un ISO complet avec millisecondes
     # "YYYY-MM-DDTHH:MM:SS.sssZ" (format envoyé par le JS depuis la correction
@@ -258,7 +313,19 @@ def api_piges_promote():
     source = (data.get('source') or 'radio').strip().lower()
     base_path = PIGES_BASE_PATHS.get(source, PIGES_BASE_PATH)
 
-    remote_path = f"{base_path}/{source_date}/{source_file}"
+    # Lot 2026.12.17-A : chemins distants de TOUS les fichiers horaires
+    # couverts (un par heure pleine traversée par la fenêtre Début→Fin,
+    # même-date et lendemain confondus).
+    try:
+        remote_paths, noms_nus = _resoudre_source_files(
+            extract.get('source_files') or [source_file], source_date, base_path)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if not remote_paths:
+        remote_paths = [f"{base_path}/{source_date}/{source_file}"]
+        noms_nus = [source_file]
+    source_file = noms_nus[0]  # colonne de suivi en base : nom nu du 1er fichier
+    remote_path = remote_paths[0]
 
     try:
         db = get_db_connection()
@@ -291,6 +358,10 @@ def api_piges_promote():
             ('PIGE_PROMOTE_PODCAST', json.dumps({
                 "promo_id": promo_id,
                 "source_file": remote_path,
+                # Lot 2026.12.17-A : liste complète pour la concaténation
+                # multi-heures (worker). Un seul élément = comportement
+                # d'avant-lot, strictement inchangé.
+                "source_files": remote_paths,
                 "extract": extract,
                 "artwork_windows_path": artwork_windows_path,
                 "podcast_metadata": {

@@ -5870,20 +5870,31 @@
                     <div class="mb-3 border rounded p-2">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="pp-extract-enabled">
-                            <label class="form-check-label" for="pp-extract-enabled">Extraire un segment</label>
+                            <label class="form-check-label" for="pp-extract-enabled">Extraire un segment <span class="text-muted small">(multi-heures possible : 20:07:00 → 21:03:00 sans coupure à l'heure pleine)</span></label>
                         </div>
                         <div class="row g-2 mt-1" id="pp-extract-fields" style="display:none;">
                             <div class="col-6">
-                                <label class="form-label small mb-0">Début extrait <span class="text-muted">(position dans le fichier)</span></label>
-                                <input type="text" class="form-control form-control-sm" id="pp-extract-start" value="00:00:00" placeholder="00:15:30">
-                                <small class="form-text text-muted" id="pp-extract-start-hint">Format HH:MM:SS depuis le début du fichier</small>
+                                <label class="form-label small mb-0">Début <span class="text-muted">(heure réelle ex 20:07:00)</span></label>
+                                <input type="text" class="form-control form-control-sm" id="pp-extract-start" value="00:00:00" placeholder="20:07:00">
+                                <small class="form-text text-muted" id="pp-extract-start-hint">Heure réelle ou offset ≤ 01:00:00 — interprétation auto</small>
                             </div>
                             <div class="col-6">
-                                <label class="form-label small mb-0">Durée extrait</label>
-                                <input type="text" class="form-control form-control-sm" id="pp-extract-duration" value="00:10:00" placeholder="00:10:00">
-                                <small class="form-text text-muted">Format HH:MM:SS</small>
+                                <div class="mb-1">
+                                    <span class="form-label small mb-0 me-2">Fin :</span>
+                                    <div class="form-check form-check-inline small">
+                                        <input class="form-check-input" type="radio" name="pp-end-mode" id="pp-end-mode-horloge" value="horloge" checked>
+                                        <label class="form-check-label" for="pp-end-mode-horloge">Heure réelle</label>
+                                    </div>
+                                    <div class="form-check form-check-inline small">
+                                        <input class="form-check-input" type="radio" name="pp-end-mode" id="pp-end-mode-duree" value="duree">
+                                        <label class="form-check-label" for="pp-end-mode-duree">Durée</label>
+                                    </div>
+                                </div>
+                                <input type="text" class="form-control form-control-sm" id="pp-extract-end" value="00:10:00" placeholder="21:03:00">
+                                <small class="form-text text-muted" id="pp-extract-end-hint">Heure de fin réelle (ex 21:03:00) — passage de minuit géré</small>
                             </div>
                         </div>
+                        <div id="pp-extract-coverage" class="small mt-1" style="display:none;"></div>
                     </div>
 
                     <div class="mb-2">

@@ -1,5 +1,5 @@
 {
-  "_note": "Gabarit commité — valeurs sensibles masquées (Hotfix 2026.11.25-B). Le config.json de production vit LOCALEMENT sur chaque machine et n'est JAMAIS commité. La clé API peut aussi venir de la variable d'environnement AIRVS_AZURA_API_KEY (prioritaire).",
+  "_note": "Gabarit commité — valeurs sensibles masquées (Hotfix 2026.11.25-B). Le config.json de production vit LOCALEMENT sur chaque machine et n'est JAMAIS commité. La clé API peut aussi venir de la variable d'environnement AIRVS_AZURA_API_KEY (prioritaire). azuracast2.upload_taille_max_mo (lot 2026.12.17-A) : garde-fou taille des promotions piges→podcast en Mo — à garder cohérent avec NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE du azuracast.env d'AzuraCast #2.",
   "sheets": {
     "titres_mary":   "1pItBk1boYtu2yKCmdFFeWpayuzKYEVBd-eFtjS8059E",
     "lives_mary":    "1W7Z88CALqMn6DH4Nwm7Gjd_64T-fW3m7kbLRPABIFqY",
@@ -21,6 +21,7 @@
   "azuracast2": {
     "base_url": "https://web.podcast.2026.airvs.fr",
     "api_key":  "<MASQUÉ>",
-    "station_id": 7
+    "station_id": 7,
+    "upload_taille_max_mo": 250
   }
 }

@@ -48,7 +48,9 @@
 
     function extraireHeure(filename) {
         // Format observé : "10h00_00_+0100.mp3" -> "10:00"
-        const m = filename.match(/^(\d{1,2})h(\d{2})/);
+        // Lot 2026.12.17-A : tolère le préfixe de date des entrées du lendemain
+        // ("2026-12-18/00h00_..." -> "00:00").
+        const m = String(filename).split('/').pop().match(/^(\d{1,2})h(\d{2})/);
         return m ? `${m[1].padStart(2, '0')}:${m[2]}` : filename;
     }
 
@@ -84,11 +86,16 @@
             const data = await r.json();
 
             if (data.error) {
+                pp_loadedFiles = [];
                 tbody.innerHTML = `<tr><td colspan="5" class="text-danger">Erreur : ${data.error}</td></tr>`;
                 return;
             }
 
             const files = data.files || [];
+            // Lot 2026.12.17-A : conservation de la liste chargée pour le calcul
+            // de couverture multi-heures du modal de promotion (fenêtre 20:07 → 21:03
+            // = fichiers 20h00 + 21h00).
+            pp_loadedFiles = files;
             if (files.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-muted">Aucun fichier pour cette date.</td></tr>';
                 statusEl.textContent = '';
@@ -144,6 +151,57 @@
     let pp_artworkWindowsPath = null;
     let pp_podcastsLoaded = false;
     let pp_statusPollTimer = null;
+    // Lot 2026.12.17-A : fichiers horaires chargés pour la date/source courante
+    // (calcul de couverture multi-heures : [{name, size, duration_sec}, ...])
+    // + liste du LENDEMAIN (fenêtre traversant minuit : 23:30→00:15 exige le
+    // fichier 00h00 du jour suivant, stocké dans un autre dossier date du VPS).
+    let pp_loadedFiles = [];
+    let pp_loadedFilesNextDay = [];
+    let pp_nextDateStr = null;
+
+    function _dateSuivante(dateStr) {
+        // +1 jour en calendrier UTC pur (aucune dérive de fuseau)
+        const m = (dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return null;
+        const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        d.setUTCDate(d.getUTCDate() + 1);
+        return d.toISOString().slice(0, 10);
+    }
+
+    async function chargerPigesLendemain() {
+        pp_loadedFilesNextDay = [];
+        pp_nextDateStr = _dateSuivante(pp_currentDate);
+        if (!pp_nextDateStr) return;
+        try {
+            const r = await fetch(`/api/piges/list/${encodeURIComponent(pp_nextDateStr)}?source=${encodeURIComponent(pp_currentSource)}`);
+            const data = await r.json();
+            if (!data.error) pp_loadedFilesNextDay = data.files || [];
+        } catch (e) {
+            // Liste du lendemain indisponible (date future, worker indisponible) :
+            // une fenêtre traversant minuit signalera le fichier manquant.
+        }
+        _majCouverture();
+    }
+
+    // ─── Helpers temps (lot 2026.12.17-A) ───
+    function _parseHMS(str) {
+        const m = (str || '').trim().match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+        if (!m) return null;
+        const v = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
+        return isNaN(v) ? null : v;
+    }
+
+    function _formatHMS(sec) {
+        sec = Math.max(0, Math.round(sec));
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function _formatHeureHorloge(sec) {
+        sec = Math.round(sec) % 86400;
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
 
     async function chargerPodcastsSiBesoin() {
         if (pp_podcastsLoaded) return;
@@ -166,35 +224,165 @@
         }
     }
 
-    // ─── Helper : conversion heure horloge → offset fichier ───
+    // ─── Helper : heure de début d'un fichier pige ───
     // Les fichiers pige sont nommés "17h00_01_+0200.mp3" (commence à 17h00).
-    // Si l'utilisateur entre 17:15:38, on convertit en 00:15:38 (offset dans le fichier).
     function _parsePigeStartHour(fileName) {
         var m = (fileName || '').match(/^(\d{1,2})h(\d{2})/);
         if (!m) return null;
         return { hour: parseInt(m[1], 10), minute: parseInt(m[2], 10) };
     }
 
-    function _wallClockToOffset(wallClockStr, fileStart) {
-        var m = (wallClockStr || '').match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
-        if (!m || !fileStart) return null;
-        var wallSecs = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
-        var fileStartSecs = fileStart.hour * 3600 + fileStart.minute * 60;
-        var offsetSecs = wallSecs - fileStartSecs;
-        if (offsetSecs < 0) offsetSecs += 24 * 3600;
-        var oh = Math.floor(offsetSecs / 3600);
-        var om = Math.floor((offsetSecs % 3600) / 60);
-        var os = offsetSecs % 60;
-        return String(oh).padStart(2, '0') + ':' + String(om).padStart(2, '0') + ':' + String(os).padStart(2, '0');
+    function _pigeStartSec(fileName) {
+        // Lot 2026.12.17-A : tolère le préfixe de date (entrées du lendemain).
+        var base = String(fileName || '').split('/').pop();
+        var s = _parsePigeStartHour(base);
+        return s ? s.hour * 3600 + s.minute * 60 : null;
     }
 
-    function _isLikelyWallClock(timeStr) {
-        var m = (timeStr || '').match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
-        if (!m) return false;
-        var totalSecs = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
-        // Si les heures >= 1 et total > 3600 (1h), c'est probablement une heure horloge
-        // car un fichier pige dure 1h → les offsets valides sont 00:00:00 à 01:00:00
-        return totalSecs > 3600;
+    // ─── Couverture multi-heures (lot 2026.12.17-A) ───
+    // Interprète les champs Début/Fin du modal et calcule la fenêtre réelle :
+    // période horloge, durée, fichiers horaires requis (concaténation worker),
+    // offset dans la concaténation et taille estimée @192k.
+    // Début : valeur ≤ 01:00:00 = offset dans le fichier cliqué ; au-delà =
+    // heure réelle (même heuristique que l'auto-conversion historique, mais
+    // NON destructive : le champ n'est plus réécrit, l'interprétation est
+    // affichée dans la ligne de couverture).
+    function _calculerCouverture() {
+        var erreurs = [];
+        var avertissements = [];
+
+        var baseSec = _pigeStartSec(pp_currentFile);
+        if (baseSec === null) {
+            return { ok: false, erreurs: ['Impossible de lire l\'heure du fichier source (' + pp_currentFile + ')'], avertissements: [] };
+        }
+
+        var startVal = _parseHMS(document.getElementById('pp-extract-start').value);
+        if (startVal === null) {
+            return { ok: false, erreurs: ['Début invalide (format HH:MM:SS attendu)'], avertissements: [] };
+        }
+        var startWallSec = (startVal <= 3600) ? (baseSec + startVal) : startVal;
+
+        var modeHorloge = document.getElementById('pp-end-mode-horloge').checked;
+        var finVal = _parseHMS(document.getElementById('pp-extract-end').value);
+        if (finVal === null) {
+            return { ok: false, erreurs: [modeHorloge ? 'Heure de fin invalide (format HH:MM:SS attendu)' : 'Durée invalide (format HH:MM:SS attendu)'], avertissements: [] };
+        }
+
+        var durationSec, endWallSec;
+        if (modeHorloge) {
+            endWallSec = finVal;
+            if (endWallSec <= startWallSec) endWallSec += 86400;  // passage de minuit (ex 23:30 → 00:15)
+            durationSec = endWallSec - startWallSec;
+        } else {
+            durationSec = finVal;
+            if (durationSec <= 0) {
+                return { ok: false, erreurs: ['La durée doit être supérieure à 00:00:00'], avertissements: [] };
+            }
+            endWallSec = startWallSec + durationSec;
+        }
+
+        if (durationSec > 6 * 3600) {
+            erreurs.push('Durée ' + _formatHMS(durationSec) + ' > maximum 06:00:00');
+        }
+
+        // Fenêtre horaire nécessaire : de floor(début) à floor(fin - 1s), sur
+        // une chronologie « jour étendu » (les heures ≥ 24 = lendemain).
+        // Une fin EXACTEMENT à l'heure pleine (21:00:00) n'exige pas le fichier 21h00.
+        // Une fenêtre traversant minuit référence le fichier 00h00 (etc.) du
+        // LENDEMAIN — entrée préfixée par sa date pour le backend/worker.
+        var h0 = Math.floor(startWallSec / 3600);
+        var h1 = Math.floor((endWallSec - 1) / 3600);
+        if (h0 < 0) {
+            erreurs.push('La fenêtre déborde sur la veille — promouvoir depuis le fichier horaire de la veille');
+        }
+
+        var fichiers = [];
+        var heuresManquantes = [];
+        for (var h = Math.max(0, h0); h <= h1; h++) {
+            var heureCible = (h % 24) * 3600;
+            var duLendemain = (h >= 24);
+            var liste = duLendemain ? pp_loadedFilesNextDay : pp_loadedFiles;
+            var prefixe = duLendemain ? (pp_nextDateStr ? pp_nextDateStr + '/' : null) : '';
+            var trouve = null;
+            if (prefixe !== null) {
+                for (var i = 0; i < liste.length; i++) {
+                    if (_pigeStartSec(liste[i].name) === heureCible) { trouve = liste[i].name; break; }
+                }
+            }
+            if (trouve) { fichiers.push(prefixe + trouve); }
+            else { heuresManquantes.push(_formatHeureHorloge(h * 3600) + (duLendemain ? ' (J+1)' : '')); }
+        }
+        if (heuresManquantes.length) {
+            erreurs.push('Fichier(s) horaire(s) introuvable(s) : ' + heuresManquantes.join(', '));
+        }
+
+        // Le fichier cliqué doit rester dans la fenêtre couverte (cohérence).
+        if (baseSec < Math.max(0, h0) * 3600 || baseSec > h1 * 3600) {
+            avertissements.push('le fichier sélectionné n\'est pas dans la fenêtre calculée');
+        }
+
+        // Heure de fin pas encore enregistrée (pige en cours) — uniquement
+        // si la date chargée est aujourd'hui.
+        var maintenant = new Date();
+        var aujourdhui = maintenant.toISOString().slice(0, 10);
+        var nowSec = maintenant.getHours() * 3600 + maintenant.getMinutes() * 60 + maintenant.getSeconds();
+        if (pp_currentDate === aujourdhui && endWallSec > nowSec + 60) {
+            avertissements.push('l\'heure de fin n\'est pas encore enregistrée (pige en cours)');
+        }
+
+        // Taille estimée : 192 kbit/s → 24 000 octets/s (~ 84 Mo / heure).
+        var tailleMo = durationSec * 192000 / 8 / (1024 * 1024);
+        if (tailleMo > 250) {
+            avertissements.push('≈ ' + tailleMo.toFixed(0) + ' Mo : dépassera probablement le garde-fou worker (250 Mo par défaut)');
+        }
+
+        // Offset dans la concaténation : origine = début RÉEL du premier
+        // fichier couvert (heure du jour, ou 24h + heure si le premier fichier
+        // est déjà du lendemain — chronologie « jour étendu »).
+        var premier = fichiers[0] || pp_currentFile;
+        var originSec = _pigeStartSec(premier);
+        if (originSec === null) originSec = 0;
+        if (String(premier).indexOf('/') >= 0) originSec += 86400;
+        var offsetSec = startWallSec - originSec;
+        if (offsetSec < 0) offsetSec = 0;
+
+        return {
+            ok: erreurs.length === 0,
+            erreurs: erreurs,
+            avertissements: avertissements,
+            startWallSec: startWallSec,
+            endWallSec: endWallSec,
+            durationSec: durationSec,
+            offsetSec: offsetSec,
+            fichiers: fichiers,
+            tailleMo: tailleMo,
+        };
+    }
+
+    function _majCouverture() {
+        var el = document.getElementById('pp-extract-coverage');
+        if (!el) return;
+        if (!document.getElementById('pp-extract-enabled').checked) {
+            el.style.display = 'none';
+            el.innerHTML = '';
+            return;
+        }
+        el.style.display = '';
+        var c = _calculerCouverture();
+        if (!c.ok) {
+            el.innerHTML = '<span class="text-danger">✗ ' + c.erreurs.join(' · ') + '</span>';
+            return;
+        }
+        var html = 'Période : <b>' + _formatHeureHorloge(c.startWallSec) + ' → ' + _formatHeureHorloge(c.endWallSec)
+            + '</b> (' + formatDuration(c.durationSec) + ')'
+            + ' · Fichiers : <b>' + c.fichiers.length + '</b> (' + c.fichiers.map(function(f) {
+                return extraireHeure(f) + (String(f).indexOf('/') >= 0 ? ' J+1' : '');
+            }).join(' + ') + ')'
+            + ' · ≈ <b>' + c.tailleMo.toFixed(0) + ' Mo</b> @192k';
+        if (c.avertissements.length) {
+            html += '<br><span class="text-warning">⚠ ' + c.avertissements.join(' · ') + '</span>';
+        }
+        el.innerHTML = html;
     }
 
     function ouvrirModalPromotion(dateStr, fileName) {
@@ -206,16 +394,32 @@
         document.getElementById('pp-source-label').textContent = `${dateStr}/${fileName}`;
         document.getElementById('pp-extract-enabled').checked = false;
         document.getElementById('pp-extract-fields').style.display = 'none';
-        document.getElementById('pp-extract-start').value = '00:00:00';
-        document.getElementById('pp-extract-duration').value = '00:10:00';
+
+        // Lot 2026.12.17-A : défauts en HEURES RÉELLES (cas d'usage principal :
+        // émission 20:07 → 21:03 sans coupure à l'heure pleine). Le début
+        // préréglé = heure de début du fichier cliqué, la fin = +1h. Le champ
+        // Fin est en mode « Heure réelle » par défaut (bascule « Durée » possible).
+        var fileStart = _parsePigeStartHour(fileName);
+        var startDefaut = fileStart
+            ? _formatHeureHorloge(fileStart.hour * 3600 + fileStart.minute * 60)
+            : '00:00:00';
+        var finDefaut = fileStart
+            ? _formatHeureHorloge(fileStart.hour * 3600 + fileStart.minute * 60 + 3600)
+            : '01:00:00';
+        document.getElementById('pp-extract-start').value = startDefaut;
+        document.getElementById('pp-end-mode-horloge').checked = true;
+        document.getElementById('pp-end-mode-duree').checked = false;
+        document.getElementById('pp-extract-end').value = finDefaut;
 
         // Mettre à jour le hint avec l'heure de début du fichier
-        var fileStart = _parsePigeStartHour(fileName);
         var hintEl = document.getElementById('pp-extract-start-hint');
         if (hintEl && fileStart) {
             var startStr = String(fileStart.hour).padStart(2, '0') + 'h' + String(fileStart.minute).padStart(2, '0');
-            hintEl.textContent = `Fichier démarre à ${startStr} — entrez l'offset (00:00:00 à 01:00:00) ou l'heure réelle (conversion auto)`;
+            hintEl.textContent = `Fichier démarre à ${startStr} — entrez l'heure réelle (ex ${startDefaut}) ou un offset ≤ 01:00:00`;
         }
+        _majCouverture();
+        chargerPigesLendemain();
+
         document.getElementById('pp-title').value = '';
         document.getElementById('pp-description').value = '';
         document.getElementById('pp-episode-number').value = '';
@@ -239,27 +443,18 @@
 
     document.getElementById('pp-extract-enabled').addEventListener('change', function() {
         document.getElementById('pp-extract-fields').style.display = this.checked ? '' : 'none';
+        _majCouverture();
     });
 
-    // Auto-conversion : si l'utilisateur entre une heure horloge (ex: 17:15:38)
-    // au lieu d'un offset de fichier, convertir automatiquement en offset.
-    document.getElementById('pp-extract-start').addEventListener('blur', function() {
-        var val = this.value.trim();
-        if (!val) return;
-        // Si la valeur ressemble à une heure horloge (> 1h → au-delà de la durée d'un fichier pige)
-        if (_isLikelyWallClock(val)) {
-            var fileStart = _parsePigeStartHour(pp_currentFile);
-            if (fileStart) {
-                var offset = _wallClockToOffset(val, fileStart);
-                if (offset) {
-                    this.value = offset;
-                    var hintEl = document.getElementById('pp-extract-start-hint');
-                    if (hintEl) {
-                        hintEl.innerHTML = '<span class="text-success">Converti : ' + val + ' -> ' + offset + ' (offset dans le fichier)</span><br>Fichier demarre a ' + String(fileStart.hour).padStart(2, '0') + 'h' + String(fileStart.minute).padStart(2, '0') + ' -- entrez offset ou heure reelle (conversion auto)';
-                    }
-                }
-            }
-        }
+    // Lot 2026.12.17-A : recalcul de la couverture en direct (interprétation
+    // NON destructive — le champ garde la valeur saisie, la ligne de couverture
+    // affiche la période/fichiers/taille compris). Remplace l'ancien handler
+    // blur qui réécrivait l'heure horloge en offset.
+    ['pp-extract-start', 'pp-extract-end'].forEach(function(id) {
+        document.getElementById(id).addEventListener('input', _majCouverture);
+    });
+    ['pp-end-mode-horloge', 'pp-end-mode-duree'].forEach(function(id) {
+        document.getElementById(id).addEventListener('change', _majCouverture);
     });
 
     document.getElementById('pp-artwork-file').addEventListener('change', async function() {
@@ -317,10 +512,40 @@
         // (l'épisode restait "non publié" car publish_at semblait futur).
         const publishDateUtcIso = new Date(publishDate).toISOString();
 
+        // ─── Lot 2026.12.17-A : couverture multi-heures ───
+        // L'extrait est validé puis converti en {offset dans la concaténation,
+        // durée, liste des fichiers horaires couverts}. Le worker concatène
+        // ces fichiers (ffmpeg) avant la découpe — un épisode 20:07 → 21:03
+        // couvre les fichiers 20h00 + 21h00 sans coupure à l'heure pleine.
+        var extractEnabled = document.getElementById('pp-extract-enabled').checked;
+        var couverture = null;
+        if (extractEnabled) {
+            couverture = _calculerCouverture();
+            if (!couverture.ok) {
+                statusEl.innerHTML = '<span class="text-danger">✗ ' + couverture.erreurs.join(' · ') + '</span>';
+                return;
+            }
+        }
+
+        var sourceFilePourPayload = pp_currentFile;
+        var extractPourPayload = { enabled: false };
+        if (extractEnabled && couverture) {
+            // Nom NU (sans préfixe de date) : la validation d'entrée du backend
+            // interdit tout '/' dans source_file ; les entrées datées ne vivent
+            // que dans extract.source_files.
+            sourceFilePourPayload = String(couverture.fichiers[0] || pp_currentFile).split('/').pop();
+            extractPourPayload = {
+                enabled: true,
+                start_time: _formatHMS(couverture.offsetSec),
+                duration: _formatHMS(couverture.durationSec),
+                source_files: couverture.fichiers,
+            };
+        }
+
         const payload = {
             source: pp_currentSource,
             source_date: pp_currentDate,
-            source_file: pp_currentFile,
+            source_file: sourceFilePourPayload,
             podcast_id: podcastId,
             title: title,
             description: description,
@@ -331,11 +556,7 @@
             publish_date: publishDateUtcIso,
             category: document.getElementById('pp-category').value,
             explicit: document.getElementById('pp-explicit').checked,
-            extract: {
-                enabled: document.getElementById('pp-extract-enabled').checked,
-                start_time: document.getElementById('pp-extract-start').value,
-                duration: document.getElementById('pp-extract-duration').value,
-            },
+            extract: extractPourPayload,
             artwork_windows_path: pp_artworkWindowsPath,
         };
 
@@ -372,12 +593,13 @@
 
         pp_statusPollTimer = setInterval(async () => {
             tentatives++;
-            if (tentatives > 700) {  // ~35 min à 3s d'intervalle — FIX lot 2026.12.10-B :
-                // l'upload AzuraCast #2 est retenté jusqu'à 3 fois (chaque essai
-                // pouvant durer jusqu'au timeout dynamique) — la chaîne complète
-                // (ffmpeg + scp + 3 uploads) peut dépasser les 22 min du lot -A.
+            if (tentatives > 1200) {  // ~60 min à 3s d'intervalle — EXTENSION lot 2026.12.17-A :
+                // un épisode multi-heures (2h@192k ≈ 168 Mo) enchaîne concat
+                // ffmpeg (~5-15 min) + scp (~3-13 min au plancher 256 ko/s)
+                // + jusqu'à 3 uploads retentés — les 35 min du lot 2026.12.10-B
+                // ne suffisaient plus.
                 clearInterval(pp_statusPollTimer);
-                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 35 min — vérifie les promotions récentes plus tard.</span>';
+                statusEl.innerHTML = '<span class="text-warning">Toujours en cours après 60 min — vérifie les promotions récentes plus tard.</span>';
                 submitBtn.disabled = false;
                 return;
             }
