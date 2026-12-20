@@ -455,7 +455,7 @@ done
 echo ""
 
 # ══════════════════════════════════════════════════════════════════════════════
-# ÉTAPE 8 : Vérification cache-buster JS (grille-editoriale.js, metadonnees.js)
+# ÉTAPE 8 : Vérification cache-buster JS (grille-editoriale.js, metadonnees.js, piges-podcasts.js)
 # ══════════════════════════════════════════════════════════════════════════════
 echo "── Vérification cache-buster JS ──"
 DEPLOYED_HTML="${DEST_DIR}templates/index.html"
@@ -479,6 +479,7 @@ if [ -f "$DEPLOYED_HTML" ]; then
     }
     check_cache_buster "grille-editoriale.js" 3
     check_cache_buster "metadonnees.js" 1
+    check_cache_buster "piges-podcasts.js" 2
 else
     warn "templates/index.html" "non trouvé côté Windows"
 fi
