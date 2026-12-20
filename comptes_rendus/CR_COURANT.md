@@ -226,6 +226,43 @@
   concaténation** (sémantique étendue multi-fichiers — informer si
   requête SQL manuelle).
 
+### Clôture — recette complète 6/6 (20/12/2026) — lot 2026.12.17-A clos
+
+- **Recette 6/6 conforme** : a→e PASS le 17/12 (voir ci-dessus) ; **f.
+  garde-fou taille PASS le 19/12** — clé `azuracast2.upload_taille_max_mo`
+  = 5 créée temporairement dans `airvs_worker/config.json` (relu à chaque
+  promotion, sans redémarrage worker), promotion d'un extrait ≈ 19 Mo →
+  **refus AVANT scp**, message exact attendu reçu : « MP3 produit (19 Mo)
+  au-dessus du seuil autorisé (5 Mo — config.json
+  azuracast2.upload_taille_max_mo). Réduire la durée de l'extrait, ou
+  relever le seuil ET la limite d'upload AzuraCast #2
+  (NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE dans azuracast.env —
+  procédure CR lot 2026.12.17-A). MP3 conservé pour inspection :
+  /tmp/podcast-promote-53220.mp3 » ; aucun épisode créé sur AzuraCast #2,
+  rien de rapatrié sur la pige.
+- **Incidents de soumission du 19/12 (élucidés, sans impact)** : 1er essai
+  — « Envoi de la demande de promotion... » sans réponse visible, puis la
+  tâche « test supérieur à 5 Mo » apparue tardivement dans la liste
+  (créée 14:26:18, restée « en cours » : le POST a abouti après coup) ;
+  2e essai — bouton « promouvoir en podcast » figé, simple conséquence du
+  1er (bouton désactivé à l'envoi, réarmé uniquement sur réponse d'erreur ;
+  remède Ctrl+F5) ; 3e essai — scénario f PASS (message ci-dessus).
+- **Nettoyage effectué le 20/12/2026** : purge des erreurs du dashboard (tâche
+  orpheline « test supérieur à 5 Mo » comprise), suppression du MP3
+  conservé (/tmp/podcast-promote-53220.mp3, VPS OVH 1), retrait de la clé
+  de test du config.json (retour à l'état d'origine : clé optionnelle,
+  défaut 250 Mo si absente), JSON revalidé.
+- **Faiblesses relevées (non bloquantes, hors périmètre de ce lot)** :
+  cache-buster `piges-podcasts.js?v=1` non incrémenté par le lot B
+  (remède recette Ctrl+Shift+R ; durcissement possible : incrément du
+  ?v= et contrôle dans deploy_dashboard_vers_windows.sh — en attente de
+  décision) ; handler JS du modal sans timeout, bouton réarmé uniquement
+  sur réponse d'erreur (durcissement possible en lot UI futur) ;
+  évolution UI « Station 6/7 non identifiable » relevée en recette et
+  reportée à la section OBS du présent CR.
+- **Lot 2026.12.17-A clos** — prêt au push avec le lot 2026.12.17-B
+  (push unique exploitant, ~6 commits).
+
 ## Étape précédente 1 — Extraction erreur ffmpeg FLAC (lot 2026.12.10-C, CLOS, POUSSÉ)
 
 - Fix appliqué, fonctionnel et **poussé le 17/12** (`02e2410` fix +
