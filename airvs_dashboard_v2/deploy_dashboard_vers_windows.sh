@@ -84,6 +84,9 @@ BLUEPRINT_FILES=(
     # ─── 21.7 P2 (onglet Métadonnées, lot 2026.11.26-G) — NOUVEAU et OBLIGATOIRE :
     # ─── app.py fait un import direct ; sans ce fichier le dashboard ne démarre pas
     "blueprints/metadonnees.py"
+    # ─── Lot 2026.12.22-A (onglet Séquences) — NOUVEAU et OBLIGATOIRE :
+    # ─── app.py fait un import direct ; sans ce fichier le dashboard ne démarre pas
+    "blueprints/sequences.py"
     # ─── 21.5 (Audit doublons) — à décommenter quand implémentée ──────────
     # "blueprints/audit_doublons.py"
 )
@@ -480,6 +483,7 @@ if [ -f "$DEPLOYED_HTML" ]; then
     check_cache_buster "grille-editoriale.js" 3
     check_cache_buster "metadonnees.js" 1
     check_cache_buster "piges-podcasts.js" 2
+    check_cache_buster "sequences.js" 1
 else
     warn "templates/index.html" "non trouvé côté Windows"
 fi

@@ -16,10 +16,11 @@
     // ── Core: manually show/hide a section pane ──
     // Phase 20.3 : ajout de 'nav-accueil' (vue d'ensemble, onglet par défaut)
     // Phase 21.3 : ajout de 'nav-rotation' (onglet Rotation éditoriale)
+    // Lot 2026.12.22-A : ajout de 'nav-sequences' (onglet Séquences)
     var MAIN_PANE_IDS = [
         'nav-accueil',
         'nav-explorateur','nav-pool','nav-atelier','nav-import',
-        'nav-couleur','nav-grille-editoriale','nav-maintenance',
+        'nav-couleur','nav-sequences','nav-grille-editoriale','nav-maintenance',
         'nav-audience','nav-piges','nav-rotation','nav-metadonnees'
     ];
     function activateSection(targetSelector, triggerBtnId) {

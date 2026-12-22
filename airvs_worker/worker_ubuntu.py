@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.12.17-A"  # FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.12.22-A"  # FEAT 2026.12.22-A : onglet « Séquences » — le worker télécharge l'export Liquidsoap de la station sur le serveur dédié OVH (GET /api/station/{id}/liquidsoap-config/export — lecture pure, aucun paramètre modifié, gel créneaux/séquences/jingles), régénère la grille via airvs_worker/generateur_grille_sequences.py (livré le 22/12, stdlib seule, importé tel quel) et UPSERT html + data_json + meta dans airvs_sequences_cache (nouvelle table, modèle Phase 20.1) ; tâche SEQUENCES_REGEN interactive GF1 + contrôle auto 1x/jour plage 8h-20h avec md5-skip (le bouton dashboard reste le canal principal — décision exploitant du 22/12) ; data_json stocké dès le lot 1 (prépare le rendu natif Bootstrap — option B — sans migration). Historique : FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -8111,6 +8111,10 @@ TYPES_PRIORITE_HAUTE = (
     # lieu d'attendre derrière les tâches auto (recette : 49 s en file,
     # tâche #47141).
     'METADATA_UPDATE',
+    # Lot 2026.12.22-A — onglet Séquences : régénération de la grille
+    # .liq (l'utilisateur attend devant le dashboard → GF1 ; tâche courte
+    # de toute façon : md5-skip si la config n'a pas bougé).
+    'SEQUENCES_REGEN',
     # Lot 2026.11.30-A — opérations retour interactives (l'utilisateur attend
     # devant le dashboard, même critère que METADATA_UPDATE) : réalignement
     # GF1 des 3 types du lot 21.2 + le nouveau déplacement batch.
@@ -10232,6 +10236,304 @@ def _fetch_nowplaying_cache(station_ids):
         print(f"[NOWPLAYING] {nb_ok} station(s) mises à jour, {nb_err} erreur(s)")
 
 
+# ═══════════════════════════════════════════════════════════════════════
+# ═══ Lot 2026.12.22-A : Onglet Séquences — grille Liquidsoap en cache ═══
+# Le worker télécharge l'export Liquidsoap de la station sur le serveur
+# dédié OVH (GET /api/station/{id}/liquidsoap-config/export — export
+# %include aplatis, mots de passe masqués ; LECTURE PURE, aucun paramètre
+# AzuraCast modifié, gel créneaux/séquences/jingles respecté par
+# construction), exécute airvs_worker/generateur_grille_sequences.py
+# (livré le 22/12, stdlib seule, importé tel quel) et UPSERT le HTML +
+# JSON + meta dans airvs_sequences_cache. Le dashboard .39 (isolé
+# d'internet) sert la grille depuis cette table via
+# /api/sequences/grille (même philosophie que le cache nowplaying).
+# ═══════════════════════════════════════════════════════════════════════
+
+INTERVALLE_VERIF_SEQUENCES = 3600  # contrôle horaire (garde 1x/jour dans la fonction)
+
+SEQUENCES_GENERATEUR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'generateur_grille_sequences.py')
+
+_sequences_config_cache = {'ts': 0.0, 'data': None}
+
+
+def lire_config_sequences(force=False):
+    """Lot 2026.12.22-A — lit la section 'sequences' de config.json (worker) :
+      - station_id       : station dont on exporte la config Liquidsoap (défaut 7)
+      - auto_regen_actif : contrôle auto 1x/jour (défaut True — décision
+                           exploitant du 22/12 ; le bouton reste le canal principal)
+    Cache 5 min (modèle _lire_config_automation)."""
+    now_ts = time.time()
+    if (not force and _sequences_config_cache['data'] is not None
+            and now_ts - _sequences_config_cache['ts'] < 300):
+        return _sequences_config_cache['data']
+    eff = {'station_id': 7, 'auto_regen_actif': True}
+    try:
+        if os.path.exists(CONFIG_JSON):
+            with open(CONFIG_JSON, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+            seq = cfg.get('sequences') if isinstance(cfg, dict) else None
+            if isinstance(seq, dict):
+                sid = seq.get('station_id')
+                if isinstance(sid, int) and sid > 0:
+                    eff['station_id'] = sid
+                ara = seq.get('auto_regen_actif')
+                if isinstance(ara, (bool, int)):
+                    eff['auto_regen_actif'] = bool(ara)
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"[SEQUENCES] Erreur lecture config : {e}")
+    _sequences_config_cache['data'] = eff
+    _sequences_config_cache['ts'] = now_ts
+    return eff
+
+
+def _assurer_schema_sequences_cache():
+    """Crée la table airvs_sequences_cache si elle n'existe pas (idempotent).
+
+    Schéma (1 ligne par station) :
+      station_id     SMALLINT PRIMARY KEY
+      source_md5     CHAR(32)  NOT NULL  (md5 de l'export .liq source)
+      source_taille  INT       NOT NULL
+      date_export    DATETIME  NULL      (en-tête « # Exported » du .liq)
+      html           MEDIUMTEXT NOT NULL  (grille autonome — ~200 Ko)
+      data_json      MEDIUMTEXT NULL      (données brutes --json : prépare
+                                           l'option B de rendu natif sans
+                                           migration future — décision 22/12)
+      meta           JSON      NOT NULL   (nb_triggers, totaux, version gérée…)
+      maj_le         DATETIME  NOT NULL
+    """
+    try:
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor()
+        cursor.execute(
+            "CREATE TABLE IF NOT EXISTS airvs_sequences_cache ("
+            "  station_id     SMALLINT PRIMARY KEY,"
+            "  source_md5     CHAR(32)  NOT NULL,"
+            "  source_taille  INT       NOT NULL,"
+            "  date_export    DATETIME  NULL,"
+            "  html           MEDIUMTEXT NOT NULL,"
+            "  data_json      MEDIUMTEXT NULL,"
+            "  meta           JSON      NOT NULL,"
+            "  maj_le         DATETIME  NOT NULL"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        )
+        db.commit()
+        cursor.close()
+        db.close()
+        print("  ✓ Table airvs_sequences_cache créée/vérifiée")
+    except Exception as e:
+        print(f"  ⚠ Impossible de créer la table airvs_sequences_cache : {e}")
+
+
+def _fetch_liquidsoap_export(station_id):
+    """GET /api/station/{id}/liquidsoap-config/export sur le serveur dédié
+    OVH (Bearer + X-API-Key — modèle _fetch_nowplaying_cache). Retourne le
+    texte de l'export (%include aplatis, mots de passe masqués). Lecture
+    pure — aucun POST/PUT, gel respecté par construction."""
+    base_url, api_key = _bulk_get_azura_config()
+    if not base_url or not api_key:
+        raise RuntimeError("base_url/api_key AzuraCast vides (config.json §azuracast)")
+    url = f"{base_url}/station/{int(station_id)}/liquidsoap-config/export"
+    headers = {
+        'Authorization': f'Bearer {api_key}',
+        'X-API-Key': api_key,  # fallback pour certains endpoints
+        'Accept': 'text/plain',
+    }
+    resp = requests.get(url, headers=headers, timeout=30)
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"GET liquidsoap-config/export station {station_id} -> "
+            f"HTTP {resp.status_code}")
+    texte = resp.text
+    if len(texte) < 1000:
+        raise RuntimeError(f"Export suspect ({len(texte)} octets) — refusé")
+    return texte
+
+
+def executer_sequences_regen(tache_id, parametres):
+    """Lot 2026.12.22-A — SEQUENCES_REGEN : régénère la grille Séquences.
+    ① GET export .liq (lecture pure) ② md5 vs cache → si identique :
+    log + arrêt, aucune écriture (coût quasi nul) ③ générateur
+    (--verifier puis -o + --json) ④ UPSERT airvs_sequences_cache.
+    station_id : parametres de la tâche, sinon config.json §sequences."""
+    import hashlib
+    import sys as _sys
+    import tempfile
+    from pathlib import Path as _Path
+
+    logger(tache_id, "=== DÉBUT SEQUENCES REGEN ===")
+    cfg = lire_config_sequences()
+    try:
+        station_id = int(parametres.get('station_id') or cfg['station_id'])
+    except (TypeError, ValueError):
+        station_id = cfg['station_id']
+    logger(tache_id, f"[SEQUENCES] Station {station_id} — export Liquidsoap "
+                     f"(lecture pure, gel créneaux/séquences/jingles)")
+
+    texte = _fetch_liquidsoap_export(station_id)
+    source_md5 = hashlib.md5(texte.encode('utf-8')).hexdigest()
+    logger(tache_id, f"[SEQUENCES] Export récupéré : {len(texte)} octets, "
+                     f"md5 {source_md5}")
+
+    # md5-skip : si l'export n'a pas bougé, on ne refait aucun travail
+    db = pymysql.connect(**DB_CONFIG)
+    cursor = db.cursor(pymysql.cursors.DictCursor)
+    try:
+        cursor.execute(
+            "SELECT source_md5 FROM airvs_sequences_cache "
+            "WHERE station_id = %s",
+            (station_id,)
+        )
+        ligne = cursor.fetchone()
+    finally:
+        cursor.close()
+        db.close()
+    if ligne and ligne.get('source_md5') == source_md5:
+        logger(tache_id, "[SEQUENCES] Inchangé (md5 identique) — cache conservé, "
+                         "aucune écriture.")
+        logger(tache_id, "=== TERMINÉ SEQUENCES REGEN (inchangé) ===")
+        return
+
+    if not os.path.exists(SEQUENCES_GENERATEUR):
+        raise RuntimeError(f"Générateur introuvable : {SEQUENCES_GENERATEUR}")
+
+    # Fichiers de travail dans /tmp (dossier dédié, nettoyé dans le finally)
+    dossier_tmp = tempfile.mkdtemp(prefix=f"sequences-regen-{tache_id}-")
+    liq_tmp = _Path(dossier_tmp) / 'export.liq'
+    liq_tmp.write_text(texte, encoding='utf-8')
+    html_tmp = liq_tmp.with_suffix('.html')
+    json_tmp = liq_tmp.with_suffix('.json')
+    try:
+        # ① contrôle du parsage (--verifier : exit 0 attendu)
+        cmd_verif = [_sys.executable, SEQUENCES_GENERATEUR, str(liq_tmp),
+                     '--verifier']
+        verif = subprocess.run(cmd_verif, capture_output=True, text=True,
+                               timeout=180)
+        if verif.returncode != 0:
+            sortie = (verif.stdout or '') + (verif.stderr or '')
+            raise RuntimeError(f"Générateur --verifier exit "
+                               f"{verif.returncode} : {sortie[-400:]}")
+        logger(tache_id, "[SEQUENCES] Vérification du parsage : OK")
+
+        # ② génération HTML + JSON
+        cmd_gen = [_sys.executable, SEQUENCES_GENERATEUR, str(liq_tmp),
+                   '-o', str(html_tmp), '--json', str(json_tmp)]
+        gen = subprocess.run(cmd_gen, capture_output=True, text=True,
+                             timeout=180)
+        if gen.returncode != 0:
+            sortie = (gen.stdout or '') + (gen.stderr or '')
+            raise RuntimeError(f"Générateur exit {gen.returncode} : "
+                               f"{sortie[-400:]}")
+        html = html_tmp.read_text(encoding='utf-8')
+        donnees = json.loads(json_tmp.read_text(encoding='utf-8'))
+        meta = donnees.get('meta') or {}
+        export_le = (donnees.get('station') or {}).get('export_le')
+
+        # ③ UPSERT du cache (html + data_json + meta — le JSON est stocké
+        #    dès le lot 1 : décision exploitant du 22/12, prépare l'option B)
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor()
+        try:
+            cursor.execute(
+                "INSERT INTO airvs_sequences_cache "
+                "(station_id, source_md5, source_taille, date_export, html, "
+                " data_json, meta, maj_le) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, NOW()) "
+                "ON DUPLICATE KEY UPDATE source_md5 = VALUES(source_md5), "
+                " source_taille = VALUES(source_taille), "
+                " date_export = VALUES(date_export), html = VALUES(html), "
+                " data_json = VALUES(data_json), meta = VALUES(meta), "
+                " maj_le = NOW()",
+                (station_id, source_md5, len(texte.encode('utf-8')), export_le, html,
+                 json.dumps(donnees, ensure_ascii=False),
+                 json.dumps({
+                     'nb_triggers': meta.get('nb_triggers'),
+                     'totaux': meta.get('totaux'),
+                     'version': meta.get('version'),
+                     'fichier': meta.get('fichier'),
+                     'mode_export': meta.get('mode_export'),
+                     'non_analyses': meta.get('non_analyses') or [],
+                 }, ensure_ascii=False))
+            )
+            db.commit()
+        finally:
+            cursor.close()
+            db.close()
+        logger(tache_id, f"[SEQUENCES] Cache mis à jour : "
+                         f"{meta.get('nb_triggers')} déclencheurs, "
+                         f"HTML {len(html)} octets, "
+                         f"JSON {json_tmp.stat().st_size} octets")
+        logger(tache_id, "=== TERMINÉ SEQUENCES REGEN ===")
+    finally:
+        shutil.rmtree(dossier_tmp, ignore_errors=True)
+
+
+def _sequences_regen_automatique():
+    """Lot 2026.12.22-A — contrôle auto 1x/jour (décision exploitant du
+    22/12) : insère une tâche SEQUENCES_REGEN si :
+      - sequences.auto_regen_actif = true dans config.json (défaut True) ;
+      - on est dans la plage horaire sync_azura (8h-20h, GF7) ;
+      - aucune SEQUENCES_REGEN en attente/en_cours (garde de file) ;
+      - aucune SEQUENCES_REGEN déjà terminée aujourd'hui (1x/jour).
+    Le md5-skip côté moteur rend le passage quotidien quasi gratuit (le
+    .liq ne change qu'à nos déploiements) ; le bouton « Régénérer » du
+    dashboard reste le canal principal."""
+    cfg_seq = lire_config_sequences()
+    if not bool(cfg_seq['auto_regen_actif']):
+        return  # débrayé (sequences.auto_regen_actif=false)
+    try:
+        from datetime import datetime as dt
+        try:
+            import tzlocal
+            tz = tzlocal.get_localzone()
+            now_local = dt.now(tz)
+        except ImportError:
+            now_local = dt.now()  # Fallback sans timezone
+        cfg_auto = _lire_config_automation()
+        heure = now_local.hour
+        if heure < cfg_auto['sync_azura_heure_debut'] or \
+                heure >= cfg_auto['sync_azura_heure_fin']:
+            return  # Hors plage horaire (GF7)
+
+        db = pymysql.connect(**DB_CONFIG)
+        cursor = db.cursor(pymysql.cursors.DictCursor)
+        # Garde de file anti-doublon
+        cursor.execute(
+            "SELECT id FROM taches_planifiees "
+            "WHERE type_action = 'SEQUENCES_REGEN' "
+            "AND statut IN ('en_attente', 'en_cours') LIMIT 1"
+        )
+        if cursor.fetchone():
+            cursor.close()
+            db.close()
+            return  # Tâche déjà en file
+        # Garde journalière : 1 seule exécution par jour
+        cursor.execute(
+            "SELECT id FROM taches_planifiees "
+            "WHERE type_action = 'SEQUENCES_REGEN' AND statut = 'termine' "
+            "AND DATE(date_fin) = CURDATE() LIMIT 1"
+        )
+        if cursor.fetchone():
+            cursor.close()
+            db.close()
+            return  # Déjà passée aujourd'hui
+        cursor.execute(
+            "INSERT INTO taches_planifiees "
+            "(type_action, statut, parametres, date_creation) "
+            "VALUES ('SEQUENCES_REGEN', 'en_attente', %s, NOW())",
+            (json.dumps({'auto_scheduled': True,
+                         'trigger_source': 'cron:quotidien'}),)
+        )
+        task_seq_id = cursor.lastrowid
+        db.commit()
+        cursor.close()
+        db.close()
+        print(f"[SEQUENCES AUTO] Tâche SEQUENCES_REGEN #{task_seq_id} planifiée "
+              f"(md5-skip si la config n'a pas bougé)")
+    except Exception as e:
+        print(f"[SEQUENCES AUTO] Erreur : {e}")
+
+
 def _assurer_schema_rotation_socle():
     """Phase 21.1 + 21.3 — socle rotation : crée en idempotent les tables
     journal_operations_azura (003), audit_doublons_radiodj (002),
@@ -10687,6 +10989,8 @@ def main():
     _assurer_schema_airvs_couleur_worker()
     # ── Phase 20.1 : table cache nowplaying (topbar dashboard) ──
     _assurer_schema_nowplaying_cache()
+    # ── Lot 2026.12.22-A : table cache Séquences (onglet dashboard) ──
+    _assurer_schema_sequences_cache()
 
     # ── Phase 19.1 — A1 : Migration colonne date_planifiee sur taches_planifiees ──
     # Permet de programmer une tâche IMPORT_M3U_RETRY 60s plus tard (retry différé
@@ -11001,6 +11305,7 @@ def main():
     dernier_check_orphelines = 0
     dernier_check_purge_terminees = 0  # 2026.09.28 : purge auto tâches terminées
     dernier_check_nowplaying = 0  # Phase 20.1 : cache nowplaying topbar (10s)
+    dernier_check_sequences_regen = 0  # Lot 2026.12.22-A : contrôle auto grille (1x/jour)
     # Cache des IDs de stations à surveiller (config.json, résolu une fois au démarrage)
     _np_station_ids = _lister_stations_pour_nowplaying()
     print(f"[NOWPLAYING] Stations surveillées : {_np_station_ids}")
@@ -11041,6 +11346,16 @@ def main():
             if now_ts - dernier_check_auto_purge >= INTERVALLE_VERIF_AUTO_PURGE:
                 _auto_purge_automatique()
                 dernier_check_auto_purge = now_ts
+
+            # ── Lot 2026.12.22-A — contrôle auto Séquences (1x/jour, plage
+            #    8h-20h, md5-skip : coût quasi nul en régime établi ; le
+            #    bouton reste le canal principal — décision exploitant 22/12) ──
+            if now_ts - dernier_check_sequences_regen >= INTERVALLE_VERIF_SEQUENCES:
+                try:
+                    _sequences_regen_automatique()
+                except Exception as _sre:
+                    print(f"[SEQUENCES AUTO] Erreur boucle : {_sre}")
+                dernier_check_sequences_regen = now_ts
 
             # ── Synchronisation automatique VPS (toutes les 5 min) ──
             if now_ts - dernier_check_sync_vps >= INTERVALLE_SYNC_VPS:
@@ -11138,7 +11453,8 @@ def main():
                 "    'MAPPING_BOOTSTRAP', "  # Phase 21.3 — remplissage cache mapping_radiodj_azura
                 "    'SYNCHRO_DIFFUSION', "  # T2 2026.11.22-A — compteurs RadioDJ depuis history AzuraCast
                 "    'AUTO_PURGE_RETIRED', "  # Lot 21.4-a — auto-purge soft RETIRED > seuil
-                "    'METADATA_UPDATE') "  # 21.7 P2 — modal édition média (SQL puis PUT delta)
+                "    'METADATA_UPDATE', "  # 21.7 P2 — modal édition média (SQL puis PUT delta)
+                "    'SEQUENCES_REGEN') "  # Lot 2026.12.22-A — onglet Séquences (grille .liq en cache)
                 # Phase 19.1 — A1 : respecter date_planifiee pour les tâches différées
                 # (IMPORT_M3U_RETRY programmé 60s plus tard). Les tâches sans date_planifiee
                 # sont immédiatement éligibles (comportement historique préservé).
@@ -11272,6 +11588,10 @@ def main():
                         # 21.7 P2 — modal édition média (SQL songs puis
                         # PUT AzuraCast delta, statuts par canal)
                         executer_metadonnees_update(tache_id, parametres)
+                    elif type_action == 'SEQUENCES_REGEN':
+                        # Lot 2026.12.22-A — export .liq → grille en cache
+                        # (lecture pure, gel créneaux/séquences/jingles)
+                        executer_sequences_regen(tache_id, parametres)
                     else:
                         executer_copie(tache_id, parametres)
                 except Exception as exc:

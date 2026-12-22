@@ -1,5 +1,5 @@
 {
-  "_note": "Gabarit commité — valeurs sensibles masquées (Hotfix 2026.11.25-B). Le config.json de production vit LOCALEMENT sur chaque machine et n'est JAMAIS commité. La clé API peut aussi venir de la variable d'environnement AIRVS_AZURA_API_KEY (prioritaire). azuracast2.upload_taille_max_mo (lot 2026.12.17-A) : garde-fou taille des promotions piges→podcast en Mo — à garder cohérent avec NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE du azuracast.env d'AzuraCast #2.",
+  "_note": "Gabarit commité — valeurs sensibles masquées (Hotfix 2026.11.25-B). Le config.json de production vit LOCALEMENT sur chaque machine et n'est JAMAIS commité. La clé API peut aussi venir de la variable d'environnement AIRVS_AZURA_API_KEY (prioritaire). azuracast2.upload_taille_max_mo (lot 2026.12.17-A) : garde-fou taille des promotions piges→podcast en Mo — à garder cohérent avec NGINX_CLIENT_MAX_BODY_SIZE / PHP_MAX_FILE_SIZE du azuracast.env d'AzuraCast #2. sequences (lot 2026.12.22-A) : onglet Séquences — export Liquidsoap en LECTURE PURE (station_id par défaut 7) + contrôle auto 1x/jour dans la plage 8h-20h (auto_regen_actif, défaut true ; md5-skip côté moteur, le bouton dashboard reste le canal principal).",
   "sheets": {
     "titres_mary":   "1pItBk1boYtu2yKCmdFFeWpayuzKYEVBd-eFtjS8059E",
     "lives_mary":    "1W7Z88CALqMn6DH4Nwm7Gjd_64T-fW3m7kbLRPABIFqY",
@@ -23,5 +23,9 @@
     "api_key":  "<MASQUÉ>",
     "station_id": 7,
     "upload_taille_max_mo": 250
+  },
+  "sequences": {
+    "station_id": 7,
+    "auto_regen_actif": true
   }
 }

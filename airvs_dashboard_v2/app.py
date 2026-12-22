@@ -4,7 +4,7 @@ Ce fichier est maintenant MINIMAL : il ne contient plus que :
   - La création de l'application Flask
   - Le handler CORS global
   - La route principale (index)
-  - L'enregistrement des 12 Blueprints
+  - L'enregistrement des 15 Blueprints
   - Le lancement du thread worker (sync MP3)
   - Le bloc de démarrage (schéma SQL, nettoyage)
 
@@ -41,6 +41,7 @@ from blueprints.taches import taches_bp
 from blueprints.pipeline_import import pipeline_import_bp, _assurer_schema_browse_roots
 from blueprints.rotation import rotation_bp  # Phase 21.3 — onglet Rotation éditoriale
 from blueprints.metadonnees import metadonnees_bp  # 21.7 P2 — onglet Métadonnées
+from blueprints.sequences import sequences_bp  # Lot 2026.12.22-A — onglet Séquences
 
 
 app = Flask(__name__)
@@ -111,6 +112,7 @@ app.register_blueprint(taches_bp)
 app.register_blueprint(pipeline_import_bp)
 app.register_blueprint(rotation_bp)  # Phase 21.3 — Rotation éditoriale
 app.register_blueprint(metadonnees_bp)  # 21.7 P2 — Métadonnées (modal édition)
+app.register_blueprint(sequences_bp)  # Lot 2026.12.22-A — Séquences (grille .liq)
 
 
 # ─── Thread worker (sync MP3 en arrière-plan) ─────────────────────────
@@ -170,7 +172,7 @@ if __name__ == '__main__':
         print(f"  ⚠ Nettoyage Shazam : {e}")
 
     print()
-    print(f"  14 Blueprints enregistrés")
+    print(f"  15 Blueprints enregistrés")
     print(f"  Dashboard accessible sur http://0.0.0.0:5000")
     print("=" * 50)
 

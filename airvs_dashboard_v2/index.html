@@ -669,6 +669,15 @@
                 🎨 Programmation avancée
             </button>
         </li>
+        <!-- Lot 2026.12.22-A — onglet Séquences : entre « Programmation avancée »
+             et « Grille éditoriale » (thème : ce qui est programmé → ce qui se
+             déclenche → ce qui tourne — décision exploitant du 22/12) -->
+        <li>
+            <button class="sb-link" id="nav-sequences-tab"
+                    data-target="#nav-sequences" type="button">
+                ⏱️ Séquences
+            </button>
+        </li>
         <li>
             <button class="sb-link" id="nav-grille-editoriale-tab"
                     data-target="#nav-grille-editoriale" type="button">
@@ -4248,6 +4257,49 @@
             </div>
 
         <!-- ════════════════════════════════════ -->
+        <!-- SEQUENCES (lot 2026.12.22-A)        -->
+        <!-- ════════════════════════════════════ -->
+            <!-- ═══════════════════════════════════════════════════════════════ -->
+            <!-- ONGLET : SÉQUENCES — grille Liquidsoap en cache worker         -->
+            <!-- Lot 2026.12.22-A — iframe /api/sequences/grille (option A) :  -->
+            <!-- page autonome (aucune dépendance externe — .39 isolé OK).      -->
+            <!-- ═══════════════════════════════════════════════════════════════ -->
+            <div class="tab-pane fade" id="nav-sequences" role="tabpanel"
+                 aria-labelledby="nav-sequences-tab">
+                <h4>⏱️ Séquences — déclencheurs Liquidsoap dans l'heure et sur la journée</h4>
+                <p class="text-muted small">
+                    Grille générée depuis l'export Liquidsoap de la station
+                    (lecture seule — gel créneaux/séquences/jingles). Le .liq ne
+                    change qu'à nos déploiements : le contrôle auto passe 1×/jour
+                    (plage 8h-20h) et s'arrête au moindre md5 identique ; le bouton
+                    reste le canal principal.
+                </p>
+
+                <!-- Barre méta + action -->
+                <div class="card dashboard-card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span class="small" id="seq-meta-ligne">Méta du cache : chargement…</span>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span id="seq-statut-tache"></span>
+                            <button class="btn btn-sm btn-azura btn-primary" id="seq-btn-regen">
+                                🔄 Régénérer
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="seq-zone-log" class="small font-monospace p-2 d-none"
+                             style="max-height: 180px; overflow-y: auto; background: #020617; color: #d4d4d4; white-space: pre-wrap; border-radius: 0 0 6px 6px;"></div>
+                    </div>
+                </div>
+
+                <!-- Grille (page autonome servie par le cache worker) -->
+                <iframe id="seq-iframe" title="Grille des séquences"
+                        src="/api/sequences/grille"
+                        style="width: 100%; height: calc(100vh - 250px); min-height: 480px; border: 1px solid rgba(148,163,184,0.35); border-radius: 6px; background: #fff;">
+                </iframe>
+            </div>
+
+        <!-- ════════════════════════════════════ -->
         <!-- GRILLE-EDITORIALE              -->
         <!-- ════════════════════════════════════ -->
             <!-- ════════════════════════════════════ -->
@@ -5973,7 +6025,7 @@
 <!-- SIDEBAR JS (manual navigation — Bootstrap Tab can't cross DOM branches) -->
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
-<script src="/static/js/modules/navigation.js?v=4"></script>
+<script src="/static/js/modules/navigation.js?v=5"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->
@@ -5995,6 +6047,7 @@
 <!-- Phase 20.1 : Topbar antenne live (poll /api/nowplaying/<sid>, horloge, thème) -->
 <script src="/static/js/modules/dashboard-header.js?v=3"></script>
 <script src="/static/js/modules/rotation.js?v=2"></script>
+<script src="/static/js/modules/sequences.js?v=1"></script>
 <script src="/static/js/modules/metadonnees.js?v=3"></script>
 <script src="/static/js/modules/accueil.js?v=1"></script>
 <!-- Modules extraits : utils.js, grille-editoriale.js, navigation.js, shazam-animateurs.js, pont-player.js, stats-audience.js, sync-azuracast.js, couleur.js, pool-tiers.js, piges-podcasts.js, dashboard-header.js -->
