@@ -10294,7 +10294,9 @@ def _assurer_schema_sequences_cache():
       station_id     SMALLINT PRIMARY KEY
       source_md5     CHAR(32)  NOT NULL  (md5 de l'export .liq source)
       source_taille  INT       NOT NULL
-      date_export    DATETIME  NULL      (en-tête « # Exported » du .liq)
+      date_export    DATETIME  NULL      (en-tête « # Exported » du .liq,
+                                           normalisé UTC « YYYY-MM-DD HH:MM:SS »
+                                           — cf. _iso_vers_datetime_mysql)
       html           MEDIUMTEXT NOT NULL  (grille autonome — ~200 Ko)
       data_json      MEDIUMTEXT NULL      (données brutes --json : prépare
                                            l'option B de rendu natif sans
@@ -10350,13 +10352,56 @@ def _fetch_liquidsoap_export(station_id):
     return texte
 
 
+def _iso_vers_datetime_mysql(valeur_iso):
+    """Lot 2026.12.22-B — convertit la date ISO 8601 de l'en-tête
+    « # Exported » de l'export (ex. « 2026-12-22T15:11:26+00:00 ») au
+    format DATETIME de MySQL/MariaDB (« 2026-12-22 15:11:26 », UTC).
+
+    Constat du 1er passage réel (22/12, tâche #54715) : le suffixe
+    fuseau « +00:00 » (et l'ISO étendu) est refusé par MySQL pour une
+    colonne DATETIME — erreur 1292 « Incorrect datetime value ».
+    Retourne None si absent/invalide (colonne NULL : l'ISO d'origine
+    reste dans data_json, et l'affichage dashboard tolère les deux
+    formats via .replace('T',' '))."""
+    from datetime import datetime, timezone
+    if not valeur_iso:
+        return None
+    try:
+        texte = str(valeur_iso).strip()
+        if texte.endswith(('Z', 'z')):
+            texte = texte[:-1] + '+00:00'
+        dt = datetime.fromisoformat(texte)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime('%Y-%m-%d %H:%M:%S')
+    except (ValueError, TypeError):
+        return None
+
+
+def _md5_export_stable(texte):
+    """Lot 2026.12.22-B — md5 du CONTENU de l'export (l'en-tête volatile
+    « # Exported <horodatage> » est retiré avant hachage).
+
+    Constat du 22/12 : AzuraCast régénère l'export à CHAQUE GET avec
+    un horodatage neuf (fixture « 2026-12-22T11:58:31+00:00 » capturée
+    à 11:58, export live « 2026-12-22T15:11:26+00:00 » récupéré à
+    15:11) — le md5 du texte brut changerait donc à chaque requête
+    et le md5-skip (décision exploitant du 22/12) ne se déclencherait
+    jamais. Hacher le corps seul rend l'empreinte stable à config
+    identique. En cas d'écart : régénération de trop, jamais de
+    cache périmé."""
+    import hashlib
+    import re
+    corps = re.sub(r'(?m)^# Exported \S+.*\r?\n?', '', texte or '')
+    return hashlib.md5(corps.encode('utf-8')).hexdigest()
+
+
 def executer_sequences_regen(tache_id, parametres):
     """Lot 2026.12.22-A — SEQUENCES_REGEN : régénère la grille Séquences.
     ① GET export .liq (lecture pure) ② md5 vs cache → si identique :
     log + arrêt, aucune écriture (coût quasi nul) ③ générateur
     (--verifier puis -o + --json) ④ UPSERT airvs_sequences_cache.
     station_id : parametres de la tâche, sinon config.json §sequences."""
-    import hashlib
     import sys as _sys
     import tempfile
     from pathlib import Path as _Path
@@ -10371,9 +10416,12 @@ def executer_sequences_regen(tache_id, parametres):
                      f"(lecture pure, gel créneaux/séquences/jingles)")
 
     texte = _fetch_liquidsoap_export(station_id)
-    source_md5 = hashlib.md5(texte.encode('utf-8')).hexdigest()
+    # md5 de CONTENU (l'en-tête « # Exported » horodaté est retiré) :
+    # l'export est régénéré à chaque GET avec un horodatage neuf — le
+    # md5 brut changerait à chaque requête (md5-skip inopérant).
+    source_md5 = _md5_export_stable(texte)
     logger(tache_id, f"[SEQUENCES] Export récupéré : {len(texte)} octets, "
-                     f"md5 {source_md5}")
+                     f"md5 contenu {source_md5}")
 
     # md5-skip : si l'export n'a pas bougé, on ne refait aucun travail
     db = pymysql.connect(**DB_CONFIG)
@@ -10428,6 +10476,9 @@ def executer_sequences_regen(tache_id, parametres):
         donnees = json.loads(json_tmp.read_text(encoding='utf-8'))
         meta = donnees.get('meta') or {}
         export_le = (donnees.get('station') or {}).get('export_le')
+        # Lot 2026.12.22-B — MySQL refuse l'ISO 8601 (« +00:00 ») en
+        # DATETIME (erreur 1292 au 1er passage réel) : normalisation UTC.
+        date_export = _iso_vers_datetime_mysql(export_le)
 
         # ③ UPSERT du cache (html + data_json + meta — le JSON est stocké
         #    dès le lot 1 : décision exploitant du 22/12, prépare l'option B)
@@ -10444,7 +10495,7 @@ def executer_sequences_regen(tache_id, parametres):
                 " date_export = VALUES(date_export), html = VALUES(html), "
                 " data_json = VALUES(data_json), meta = VALUES(meta), "
                 " maj_le = NOW()",
-                (station_id, source_md5, len(texte.encode('utf-8')), export_le, html,
+                (station_id, source_md5, len(texte.encode('utf-8')), date_export, html,
                  json.dumps(donnees, ensure_ascii=False),
                  json.dumps({
                      'nb_triggers': meta.get('nb_triggers'),
@@ -10461,6 +10512,7 @@ def executer_sequences_regen(tache_id, parametres):
             db.close()
         logger(tache_id, f"[SEQUENCES] Cache mis à jour : "
                          f"{meta.get('nb_triggers')} déclencheurs, "
+                         f"exporté le {date_export or 'date inconnue'}, "
                          f"HTML {len(html)} octets, "
                          f"JSON {json_tmp.stat().st_size} octets")
         logger(tache_id, "=== TERMINÉ SEQUENCES REGEN ===")

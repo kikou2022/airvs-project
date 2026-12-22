@@ -2,10 +2,12 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour** : 22/12/2026 (soir) — **Nouveau lot « 2026.12.22-A »
-> (onglet Séquences — grille Liquidsoap en cache worker) : LIVRÉ EN
-> PATCHS, EN ATTENTE d'application par l'exploitant (git am + déploiement
-> + recette + push)** — intégration des deux outils du 22/12 (générateur
+> **Mis à jour** : 22/12/2026 (soir, 2ᵉ vague) — **Lot 2026.12.22-A
+> (onglet Séquences) : patchs appliqués (53/53 hors-ligne), worker .17
+> redémarré + dashboard .39 déployé, MAIS 1ᵉʳ passage réel EN ERREUR
+> (MySQL 1292 — date ISO « +00:00 » refusée en DATETIME) → HOTFIX
+> 2026.12.22-B LIVRÉ EN PATCH, EN ATTENTE (git am + redémarrage worker
+> + re-recette + push unique A+B)** — intégration des deux outils du 22/12 (générateur
 > + grille) dans le dashboard, option A validée (iframe + cache MySQL
 > worker), trois décisions tranchées par l'exploitant le 22/12 (position
 > de l'onglet, contrôle auto 1×/jour 8h-20h md5-skip, data_json dès le
@@ -117,9 +119,51 @@ requis.**
   Ctrl+Shift+R : version affichée = version du cache ; (6) KO simulé :
   `git reset --hard origin/main` + redémarrages → retour à l'état
   GitHub.
-- **Point à confirmer au 1er passage** : si le GET d'export répond
-  403, la clé worker actuelle n'a pas le rôle suffisant → clé admin
-  ou station-manager requise (cf. §5).
+- **Point confirmé au 1er passage (22/12)** : le GET d'export répond
+  HTTP 200 avec la clé worker — **pas de 403** (§5.3 CLOS).
+
+### 4bis. Hotfix 2026.12.22-B — date_export ISO → DATETIME (erreur 1292)
+
+- **Constat au 1er passage réel (22/12 soir, tâche #54715)** : export
+  récupéré (183 337 octets, md5 65fde382…), parsage OK, puis
+  `OperationalError: (1292, "Incorrect datetime value:
+  '2026-12-22T15:11:26+00:00' for column date_export")` — l'ISO 8601
+  de l'en-tête « # Exported » (suffixe fuseau) est refusé par MySQL
+  pour une colonne DATETIME. **Les tests hors-ligne ne pouvaient pas
+  l'attraper** : le faux curseur n'interprète pas les types SQL
+  (limite assumée de la recette sans base — un conteneur MySQL de
+  test pourrait l'équilibrer, à décider en lot dédié si l'exploitant
+  le souhaite).
+- **Complément découvert au 1er passage — en-tête horodaté à chaque
+  GET** : la fixture porte « # Exported 2026-12-22T11:58:31+00:00 »
+  (heure de sa capture) et l'export live « 2026-12-22T15:11:26+00:00 »
+  (heure de la tâche) — AzuraCast régénère l'export à chaque requête
+  avec un horodatage neuf → le md5 du texte brut changerait à chaque
+  GET et le md5-skip (décision 22/12) ne se déclencherait jamais.
+  Le hotfix hashe donc le CONTENU seul (lignes « # Exported »
+  retirées — `_md5_export_stable()`) : empreinte stable à config
+  identique ; en cas d'écart, régénération de trop, jamais de cache
+  périmé.
+- **Correctif (worker seul — dashboard inchangé, version
+  2026.12.22-A conservée)** : nouvelles fonctions
+  `_iso_vers_datetime_mysql()` (en-tête normalisé en
+  « YYYY-MM-DD HH:MM:SS » UTC avant l'UPSERT ; None si invalide →
+  colonne NULL ; l'ISO d'origine reste dans data_json) et
+  `_md5_export_stable()` (md5 du contenu).
+  sequences.js affichait déjà les deux formats (.replace('T',' ')) —
+  rien à redéployer sur .39. Schéma inchangé (la colonne était déjà
+  DATETIME) : aucune migration. Log « Cache mis à jour » enrichi de
+  la date d'export.
+- **Tests étendus 53 → 55** : B4 attend le format DATETIME MySQL ;
+  B4b verrouille la normalisation (UTC, « Z », « +01:00 », invalide,
+  None) ; B4c verrouille le md5 de contenu (même contenu ≠
+  horodatage → même md5). **55/55 PASS vérifiés sur base 597a54f +
+  patchs A + B.**
+- **Déploiement du hotfix = `git am` + redémarrage du worker .17,
+  RIEN sur .39** ; puis re-recette (points 2-5 du §4). Le md5
+  affiché en méta devient l'empreinte du CONTENU (stable à config
+  inchangée — log worker : « md5 contenu … ») ; l'en-tête
+  « exporté le » porte, lui, l'heure du dernier GET d'export.
 
 ### 5. Points de vigilance
 
@@ -134,8 +178,8 @@ requis.**
    l'appui). Si AzuraCast est mis à jour entre-temps, reverrouiller
    `ExportAction.php` au nouveau tag avant d'appliquer le lot.
 3. **Rôle de la clé API** : l'export est un GET station-scoped ; la
-   clé worker devrait suffire — à confirmer au premier passage de
-   recette (si 403 : cf. §4).
+   clé worker devrait suffire — **CONFIRMÉ au 1er passage du 22/12
+   (HTTP 200, pas de 403)**.
 4. **iframe** : page interne (pas de sandbox), hauteur
    `calc(100vh − 250px)`, src suffixée `?v=<md5-8>` (cache-buster).
 5. **Déclencheur TEST « Lundi — C4 test 19h45-19h59 »** : il apparaît
@@ -173,13 +217,14 @@ requis.**
 - 21.1 FAIT · 21.3 FAIT · 21.2 CLOS · **21.4-a OBSERVATION ACTIVE** ·
   21.7 : P1 CLOSE · P2 VALIDÉE ; **lots 2026.11.30-A/30-B, 12.10-A/B/C,
   17-A OBS, 17-A PROMO : CLOS ET POUSSÉS** ; **lot 2026.12.22-A
-  (onglet Séquences) : LIVRÉ EN PATCHS — application, déploiement,
-  recette et push EN ATTENTE** ; 21.5 mis de côté (jumeaux AzuraCast
+  (onglet Séquences) : appliqué + déployé le 22/12, 1er passage en
+  erreur 1292 → hotfix 2026.12.22-B LIVRÉ — application, re-recette
+  et push EN ATTENTE** ; 21.5 mis de côté (jumeaux AzuraCast
   + fusion genres à cadrer) ; reste 21.6 (~2-3 j) ; 21.7 P3 (onglet
   « Fichier »), P4 ensuite.
-- **Prochaines étapes** : (1) appliquer le lot 2026.12.22-A
-  (checkout main → pull → git am → redémarrage worker → deploy
-  Windows-39 → recette §4 → push unique) ; (2) `ls -l` + `file` sur
+- **Prochaines étapes** : (1) appliquer le hotfix 2026.12.22-B (git
+  am → redémarrage worker .17 — RIEN sur .39 → re-recette §4/§4bis →
+  push unique A+B) ; (2) `ls -l` + `file` sur
   les 6 FLAC en cause → lot D éventuel ; (3) **évolution UI
   monitoring** (onglet actif distinct par station — cadrage en lot
   dédié) ; (4) promotion nocturne + enquête crons/backup AzuraCast
