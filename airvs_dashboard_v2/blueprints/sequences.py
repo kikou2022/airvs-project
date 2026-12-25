@@ -86,8 +86,8 @@ def _page_message(titre):
     """Petite page HTML de substitution pour l'iframe (message unique)."""
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
-        "<style>body{font-family:sans-serif;padding:2rem;color:#334155;"
-        "background:#f8fafc}</style></head><body>"
+        "<style>body{font-family:sans-serif;padding:2rem;color:#E2E8F0;"
+        "background:#0F172A}</style></head><body>"
         f"<p>{titre}</p></body></html>"
     )
 
