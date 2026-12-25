@@ -111,6 +111,23 @@ Dépôt git sur la pige (.17) : `~/Documents/Projets_2026/Projet_AIRVS/dashboard
   jamais en supposition figée ; le déploiement est repris mot pour mot
   du §1 (le worker lit la repo en place — aucun « cp » à inventer). Un
   LISEZMOI non vérifié ne part pas.
+- **LIVRAISON PAR INSTALLATEUR AUTOCONTENU (ajout du 26/12/2026, norme
+  validée par l'exploitant)** : chaque lot est livré sous forme d'UN
+  SEUL script bash embarquant physiquement les patchs git du lot + la
+  recette de tests (heredocs + md5 internes) — l'exploitant exécute
+  `bash installe_lot_<lot>.sh` et rien d'autre. Le script : vérifie ses
+  propres empreintes, nettoie une session `git am` interrompue
+  (`.git/rebase-apply` — le `git reset --hard` ne le fait PAS, cause de
+  l'incident du 26/12), contrôle la base (commit/état requis), applique
+  les patchs (LOCAUX — rien n'est poussé), rejoue la recette depuis la
+  racine de la repo, et est RÉ-EXÉCUTABLE sans risque (2ᵉ passage :
+  lot détecté, recette seule). Le md5 de l'installateur est publié dans
+  le chat avec le fichier ; le dossier multi-fichiers + LISEZMOI
+  téléchargeable pièce par pièce est ABOLI (cause des incidents 25-26/12 :
+  fichier oublié, copie périmée, dossier jamais extrait). L'installateur
+  est testé AVANT envoi sur une simulation de l'état exact de la pige
+  (base requise + 2 passages). Le CR du lot reste la documentation de
+  référence (commit docs).
 
 ## 6. Ce que le protocole a clos (pour mémoire)
 
