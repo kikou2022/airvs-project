@@ -97,7 +97,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-VERSION_GENERATEUR = "2026.12.25-B"   # horloge 24 h + thème sombre Bootstrap
+VERSION_GENERATEUR = "2026.12.26-A"   # ergonomie : séparation des lignes + détourage des cadrans + fenêtre doublée
 
 JOURS = {1: "Lundi", 2: "Mardi", 3: "Mercredi", 4: "Jeudi",
          5: "Vendredi", 6: "Samedi", 7: "Dimanche"}
@@ -1275,8 +1275,9 @@ h1{font-size:21px;margin:0;letter-spacing:-.2px}
 .tick{position:absolute;bottom:12px;height:9px;width:1px;background:var(--ligne2)}
 .tick.majeur{bottom:8px;height:13px;background:#94A3B8}
 .tick-lbl{position:absolute;bottom:-2px;font-size:10px;color:var(--muet);transform:translateX(-50%)}
-.lane{display:flex;align-items:stretch;border-top:1px solid var(--ligne)}
-.lane:last-child{border-bottom:1px solid var(--ligne)}
+.lane{display:flex;align-items:stretch;border-top:1px solid var(--ligne2);padding:4px 0}
+.lane:nth-child(even){background:rgba(148,163,184,.14)}
+.lane:last-child{border-bottom:1px solid var(--ligne2)}
 .lane-lib{flex:0 0 196px;padding:5px 10px 5px 2px;display:flex;flex-direction:column;justify-content:center;gap:1px}
 .lane-lib b{color:var(--encre);font-size:12px}
 .lane-lib .cnt{font-size:10.5px;color:var(--muet)}
@@ -1291,8 +1292,8 @@ h1{font-size:21px;margin:0;letter-spacing:-.2px}
 .vide-jour .gros{font-size:15px;font-weight:600;color:var(--encre)}
 .vide-jour .note{font-size:12.5px;color:var(--muet);margin-top:6px;max-width:640px;margin-left:auto;margin-right:auto}
 /* ---- semaine ---- */
-.sem-grid{display:grid;grid-template-columns:108px repeat(24,1fr) 46px;gap:1px;
-  background:var(--ligne);border:1px solid var(--ligne);border-radius:9px;overflow:hidden;margin-top:12px}
+.sem-grid{display:grid;grid-template-columns:108px repeat(24,1fr) 46px;gap:2px;
+  background:var(--ligne2);border:1px solid var(--ligne2);border-radius:9px;overflow:hidden;margin-top:12px}
 .sem-head{background:var(--surface);font-size:9px;color:var(--muet);text-align:center;padding:4px 0}
 .sem-jour{background:var(--surface);font-size:11.5px;color:var(--encre2);
   padding:5px 7px;display:flex;flex-direction:column;justify-content:center;line-height:1.25}
@@ -1310,7 +1311,8 @@ h1{font-size:21px;margin:0;letter-spacing:-.2px}
 .sel-j{border:1px solid var(--ligne2);background:var(--panneau2);border-radius:6px;padding:4px 9px;
   font-size:11.5px;cursor:pointer;color:var(--encre2);font-family:inherit}
 .sel-j.actif{background:var(--accent);color:#04283F;border-color:var(--accent);font-weight:600}
-.patron-ligne{display:flex;align-items:center;border-top:1px dashed var(--ligne)}
+.patron-ligne{display:flex;align-items:center;border-top:1px solid var(--ligne2);padding:3px 0}
+.patron-ligne:nth-child(even){background:rgba(148,163,184,.14)}
 .patron-lib{flex:0 0 196px;padding:2px 10px 2px 2px;font-size:11px;color:var(--encre2);line-height:1.3}
 .patron-lib b{color:var(--encre);font-size:11.5px;display:block}
 .patron-cases{flex:1;display:grid;grid-template-columns:repeat(60,1fr);height:26px}
@@ -1360,7 +1362,8 @@ h1{font-size:21px;margin:0;letter-spacing:-.2px}
 table.tabl{width:100%;border-collapse:collapse;font-size:12px;background:var(--panneau)}
 .tabl th{position:sticky;top:0;background:var(--surface);text-align:left;font-size:10.5px;
   letter-spacing:.4px;color:var(--muet);padding:8px 10px;border-bottom:1px solid var(--ligne2);white-space:nowrap}
-.tabl td{padding:7px 10px;border-bottom:1px solid var(--ligne);vertical-align:top}
+.tabl td{padding:8px 10px;border-bottom:1px solid var(--ligne2);vertical-align:top}
+.tabl tbody tr:nth-child(even) td{background:#101A2E}
 .tabl tr:hover td{background:var(--surface)}
 .col-ligne{color:var(--muet);font-size:11px;white-space:nowrap}
 .mono{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11px;color:var(--encre2)}
@@ -1459,7 +1462,10 @@ table.tabl{width:100%;border-collapse:collapse;font-size:12px;background:var(--p
 .h-lt .fam{margin-left:auto;font-size:11px;color:var(--muet)}
 .h-entetes{display:flex;margin-left:210px;color:var(--muet);font-size:10.5px}
 .h-entetes div{flex:1;text-align:center;white-space:nowrap}
-.h-lane{display:flex;align-items:stretch;margin-bottom:8px}
+.h-lane{display:flex;align-items:stretch;margin-bottom:6px;padding:6px 0 10px;
+  border-bottom:1px solid var(--ligne2)}
+.h-lane:nth-child(odd){background:rgba(148,163,184,.14)}
+.h-lane:nth-child(odd) .h-piste:not(.h-fond-rot){background:#132038}
 .h-lane .lab{width:210px;flex:0 0 auto;display:flex;align-items:center;gap:8px;
   font-size:12px;padding-right:8px;color:var(--encre)}
 .h-lane .lab .pu{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;
@@ -1809,6 +1815,11 @@ function dessCadran(zone,j,occs){
       tx.textContent=fmt(t);svg.appendChild(tx);
     }
   }
+  /* détourage du cadran : cercle extérieur bien marqué + cercle du moyeu */
+  svg.appendChild(sv("circle",{cx:280,cy:280,r:237,fill:"none",
+    stroke:"#94A3B8","stroke-width":2.5}));
+  svg.appendChild(sv("circle",{cx:280,cy:280,r:120,fill:"none",
+    stroke:"#334155","stroke-width":1.5}));
   /* tranches par famille (fenêtres) + points (instants) + cloches (TOTH) */
   var pose=[];
   occs.forEach(function(o){
@@ -1896,7 +1907,7 @@ function dessAnneaux(zone,j,occs){
   box.appendChild(svg);
   var liste=el("div","h-liste",box);
   D.familles.forEach(function(f,i){
-    var r=100+i*15;
+    var r=100+i*13;
     if(f.cle==="rotation"){
       rotationSegments(j).forEach(function(sg){
         var p=sv("path",{d:pathArc(r,sg[0],sg[1]+1),fill:"none",stroke:f.couleur,
@@ -1926,13 +1937,18 @@ function dessAnneaux(zone,j,occs){
     });
     svg.appendChild(g);
   });
+  /* détourage : cercle extérieur bien marqué + cercle du moyeu */
+  svg.appendChild(sv("circle",{cx:280,cy:280,r:242,fill:"none",
+    stroke:"#94A3B8","stroke-width":2.5}));
+  svg.appendChild(sv("circle",{cx:280,cy:280,r:88,fill:"none",
+    stroke:"#334155","stroke-width":1.5}));
   /* aiguille + graduations 3 h */
   var d=new Date(),tm=d.getHours()*60+d.getMinutes();
   var n1=polar(60,tm),n2=polar(250,tm);
   svg.appendChild(sv("line",{x1:n1[0],y1:n1[1],x2:n2[0],y2:n2[1],stroke:"#EF4444",
     "stroke-width":2,opacity:.8}));
   for(var t=0;t<1440;t+=180){
-    var lp=polar(262,t),tx=sv("text",{x:lp[0],y:lp[1]+4,"text-anchor":"middle",
+    var lp=polar(254,t),tx=sv("text",{x:lp[0],y:lp[1]+4,"text-anchor":"middle",
       "font-size":12,"class":"svg-muet"});
     tx.textContent=fmt(t);svg.appendChild(tx);
   }
