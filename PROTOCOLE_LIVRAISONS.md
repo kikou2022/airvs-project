@@ -99,6 +99,18 @@ Dépôt git sur la pige (.17) : `~/Documents/Projets_2026/Projet_AIRVS/dashboard
   bien sur origin/main.
 - LISEZMOI standard (cycle §2), CR remplacé, CHECKSUMS md5 : la forme
   d'une livraison ne se discute plus.
+- **LISEZMOI vérifiés mécaniquement avant livraison (ajout du 25/12/2026,
+  à la demande de l'exploitant : « trouve définitivement un moyen de
+  corriger cela »)** : chaque commande du LISEZMOI exécutable hors pige
+  (empreintes md5, `git apply --check` des patchs sur un dépôt témoin
+  reconstruit à l'état de départ cité, tests du lot rejoués) est exécutée
+  TELLE QUELLE avant livraison ; les commandes propres à la pige (git am,
+  push, redémarrages) voient leurs arguments vérifiés — fichiers du lot
+  présents, chemins complets (jamais de raccourci « lot/ ») ; l'état git
+  de départ est énoncé en commande de CONTRÔLE avec la sortie attendue,
+  jamais en supposition figée ; le déploiement est repris mot pour mot
+  du §1 (le worker lit la repo en place — aucun « cp » à inventer). Un
+  LISEZMOI non vérifié ne part pas.
 
 ## 6. Ce que le protocole a clos (pour mémoire)
 
