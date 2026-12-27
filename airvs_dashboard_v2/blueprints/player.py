@@ -43,7 +43,10 @@ player_bp = Blueprint('player', __name__)
 # Lot 2026.12.27-A — résilience SSH du monitoring player (CR du lot) :
 # garde « stopped » sur relancer_flux, timeout paramétrable du journal (30 s),
 # message « Stream arrêté » actionnable, option « ⛔ Arrêté » dans le dropdown.
-PLAYER_BP_VERSION = "2026.12.27-A"
+# Lot 2026.12.28-A — visibilité des onglets + bascule robuste (CR du lot) :
+# systemctl en 25 s avec garde is-active (anti-faux-échec/anti-rollback),
+# volume ALSA en 1 seule commande SSH, route /api/monitoring/overview.
+PLAYER_BP_VERSION = "2026.12.28-A"
 
 
 # ═══════════════════════════════════════════
@@ -126,6 +129,54 @@ def _ssh_cat_file_stream(s, remote_path):
     """Lit un fichier sur la machine du stream via SSH."""
     rc, stdout, _ = _ssh_stream(s, f"cat '{remote_path}' 2>/dev/null")
     return stdout if rc == 0 else ""
+
+
+# ════════════════════════════════════════════════════════════════
+# Lot 2026.12.28-A — bascule robuste + volume 1 SSH + overview
+# (retours exploitant du 28/12/2026 sur le lot 27-A : timeout SSH au
+# démarrage sur dell alors que le monitoring finit par se lancer ;
+# bascule lente et opaque ; NetworkError sur le volume ; visibilité
+# des onglets de station)
+# ════════════════════════════════════════════════════════════════
+
+SSH_TIMEOUT_LECTURE = 10    # lectures rapides (statut, cat, is-active)
+SSH_SYSTEMCTL_TIMEOUT = 25  # systemctl start/stop/restart : la machine dell
+                            # (.30) chargée peut dépasser 10 s alors que
+                            # l'opération finit par réussir (retour 28/12)
+
+
+def _host_label(host_key):
+    """Label lisible d'un host de monitoring (source unique, lot 2026.12.28-A)."""
+    if host_key == "dell":
+        return "DELL .30"
+    if host_key == "k53sc":
+        return "K53SC .37"
+    if host_key == "stopped":
+        return "Arrêté"
+    return host_key
+
+
+def _systemctl_ssh(ssh_user, ssh_host, service_name, action):
+    """systemctl <action> par SSH avec timeout étendu et garde anti-faux-échec.
+
+    Retour exploitant 28/12/2026 : « Échec démarrage sur dell : Timeout SSH
+    (10s) » alors que le monitoring FINIT par se lancer — un timeout n'est
+    PAS un échec certain. Le timeout passe à 25 s (SSH_TIMEOUT_LECTURE
+    pour la relecture) ; s'il expire quand même, on RELIT l'état réel
+    (is-active) : service actif => succès assumé, et surtout AUCUN
+    rollback qui redémarrerait l'ancien service en double sur le host
+    libéré.
+    """
+    rc, stdout, stderr = _ssh_generic(ssh_user, ssh_host,
+                                      f"sudo systemctl {action} {service_name}",
+                                      timeout=SSH_SYSTEMCTL_TIMEOUT)
+    if rc != 0 and "Timeout SSH" in (stderr or "") and action in ("start", "restart"):
+        rc_v, out_v, _ = _ssh_generic(ssh_user, ssh_host,
+                                      f"systemctl is-active {service_name}",
+                                      timeout=SSH_TIMEOUT_LECTURE)
+        if rc_v == 0 and out_v.strip() == "active":
+            return 0, stdout, ""
+    return rc, stdout, stderr
 
 
 def _bridge_path_stream(s, filename):
@@ -214,13 +265,16 @@ def relancer_flux(stream_id=None):
                                    "réactivez-le via le sélecteur d'hôte du "
                                    "panneau monitoring"}), 400
     try:
-        # Lot 2026.12.27-A : passe par _ssh_stream (BatchMode, StrictHostKeyChecking,
-        # ConnectTimeout, timeout paramétrable) au lieu d'un sp.run direct.
-        rc, stdout, stderr = _ssh_stream(s, f"sudo systemctl restart {s['service_name']}")
+        # Lot 2026.12.28-A : _systemctl_ssh (timeout 25 s + garde is-active)
+        # au lieu du _ssh_stream direct à 10 s du lot 27-A.
+        rc, stdout, stderr = _systemctl_ssh(s['ssh_user'], s['ssh_host'],
+                                             s['service_name'], "restart")
         if rc == 0:
             return jsonify({"status": "success", "message": f"Redémarrage envoyé à {s['label']}."})
-        else:
-            return jsonify({"status": "error", "message": f"Erreur SSH : {stderr or stdout or 'sortie vide'}"}), 500
+        msg = stderr or stdout or 'sortie vide'
+        if "Timeout SSH" in msg:
+            msg += f" (machine {s['ssh_user']}@{s['ssh_host']} chargée ?)"
+        return jsonify({"status": "error", "message": f"Erreur SSH : {msg}"}), 500
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -319,10 +373,14 @@ def api_airvs_player_start(stream_id=None):
     s = _get_stream_config(stream_id)
     if not s:
         return jsonify({"status": "error", "message": f"Stream inconnu: {stream_id}"}), 404
-    rc, stdout, stderr = _ssh_stream(s, f"sudo systemctl start {s['service_name']}")
+    rc, stdout, stderr = _systemctl_ssh(s['ssh_user'], s['ssh_host'],
+                                         s['service_name'], "start")
     if rc == 0:
         return jsonify({"status": "success", "message": f"Service {s['service_name']} démarré."})
-    return jsonify({"status": "error", "message": stderr or "Échec du démarrage"}), 500
+    msg = stderr or "Échec du démarrage"
+    if "Timeout SSH" in msg:
+        msg += f" (machine {s['ssh_user']}@{s['ssh_host']} chargée ?)"
+    return jsonify({"status": "error", "message": msg}), 500
 
 
 @player_bp.route('/api/airvs_player/stop', methods=['POST'])
@@ -332,7 +390,8 @@ def api_airvs_player_stop(stream_id=None):
     s = _get_stream_config(stream_id)
     if not s:
         return jsonify({"status": "error", "message": f"Stream inconnu: {stream_id}"}), 404
-    rc, stdout, stderr = _ssh_stream(s, f"sudo systemctl stop {s['service_name']}")
+    rc, stdout, stderr = _systemctl_ssh(s['ssh_user'], s['ssh_host'],
+                                         s['service_name'], "stop")
     if rc == 0:
         return jsonify({"status": "success", "message": f"Service {s['service_name']} arrêté."})
     return jsonify({"status": "error", "message": stderr or "Échec de l'arrêt"}), 500
@@ -345,7 +404,8 @@ def api_airvs_player_restart(stream_id=None):
     s = _get_stream_config(stream_id)
     if not s:
         return jsonify({"status": "error", "message": f"Stream inconnu: {stream_id}"}), 404
-    rc, stdout, stderr = _ssh_stream(s, f"sudo systemctl restart {s['service_name']}")
+    rc, stdout, stderr = _systemctl_ssh(s['ssh_user'], s['ssh_host'],
+                                         s['service_name'], "restart")
     if rc == 0:
         return jsonify({"status": "success", "message": f"Service {s['service_name']} redémarré."})
     return jsonify({"status": "error", "message": stderr or "Échec du redémarrage"}), 500
@@ -495,13 +555,13 @@ def api_monitoring_switch(stream_id, host_key):
     if host_key == "stopped":
         old_host = stream.get("hosts", {}).get(old_host_key)
         if old_host:
-            _ssh_generic(old_host["ssh_user"], old_host["ssh_host"],
-                         f"sudo systemctl stop {old_host['service_name']}")
+            _systemctl_ssh(old_host["ssh_user"], old_host["ssh_host"],
+                           old_host["service_name"], "stop")
         assignment[stream_id] = "stopped"
         _write_assignment(assignment)
         return jsonify({
             "status": "success",
-            "message": f"Monitoring de {stream_id} arrêté (était sur {old_host_key})",
+            "message": f"Monitoring de {stream_id} arrêté (était sur {_host_label(old_host_key)})",
             "changed": True, "old_host": old_host_key, "new_host": "stopped",
             "stopped_streams": [],
         })
@@ -514,8 +574,8 @@ def api_monitoring_switch(stream_id, host_key):
     # 1. Stop ancien service du stream
     old_host = stream.get("hosts", {}).get(old_host_key)
     if old_host:
-        _ssh_generic(old_host["ssh_user"], old_host["ssh_host"],
-                     f"sudo systemctl stop {old_host['service_name']}")
+        _systemctl_ssh(old_host["ssh_user"], old_host["ssh_host"],
+                       old_host["service_name"], "stop")
 
     # 2. Option C : stopper tout autre stream déjà actif sur le host cible
     for other_sid, other_host_key in list(assignment.items()):
@@ -526,29 +586,38 @@ def api_monitoring_switch(stream_id, host_key):
             if other_stream:
                 other_host_cfg = other_stream.get("hosts", {}).get(host_key)
                 if other_host_cfg:
-                    _ssh_generic(other_host_cfg["ssh_user"], other_host_cfg["ssh_host"],
-                                 f"sudo systemctl stop {other_host_cfg['service_name']}")
+                    _systemctl_ssh(other_host_cfg["ssh_user"], other_host_cfg["ssh_host"],
+                                   other_host_cfg["service_name"], "stop")
                     assignment[other_sid] = "stopped"
                     stopped_streams.append(other_sid)
 
-    # 3. Start nouveau service
-    rc, stdout, stderr = _ssh_generic(new_host["ssh_user"], new_host["ssh_host"],
-                                       f"sudo systemctl start {new_host['service_name']}")
+    # 3. Start nouveau service — Lot 2026.12.28-A : timeout 25 s + garde
+    #    is-active. Un timeout n'est PAS un échec certain : si le service
+    #    ressort « active », la bascule est un succès — et on ne déclenche
+    #    PAS le rollback qui redémarrerait l'ancien service en double
+    #    sur le host libéré (retour exploitant du 28/12).
+    rc, stdout, stderr = _systemctl_ssh(new_host["ssh_user"], new_host["ssh_host"],
+                                        new_host["service_name"], "start")
     if rc != 0:
-        # Rollback : redémarrer l'ancien service
+        # Rollback : échec RÉEL (garde is-active négative) — on redémarre
+        # l'ancien service pour ne pas laisser le stream sans monitoring.
         if old_host:
-            _ssh_generic(old_host["ssh_user"], old_host["ssh_host"],
-                         f"sudo systemctl start {old_host['service_name']}")
-        return jsonify({"status": "error",
-                        "message": f"Échec démarrage sur {host_key}: {stderr or stdout}"}), 500
+            _systemctl_ssh(old_host["ssh_user"], old_host["ssh_host"],
+                           old_host["service_name"], "start")
+        msg = (f"Échec démarrage sur {_host_label(host_key)} "
+               f"({new_host['ssh_user']}@{new_host['ssh_host']}) : {stderr or stdout}")
+        if "Timeout SSH" in (stderr or ""):
+            msg += " — machine chargée ?"
+        return jsonify({"status": "error", "message": msg}), 500
 
     # 4. Update assignment.json
     assignment[stream_id] = host_key
     _write_assignment(assignment)
 
-    msg = f"Monitoring de {stream_id} basculé de {old_host_key} vers {host_key}"
+    msg = (f"Monitoring de {stream_id} basculé de {_host_label(old_host_key)} "
+           f"vers {_host_label(host_key)}")
     if stopped_streams:
-        msg += f" — streams arrêtés sur {host_key}: {', '.join(stopped_streams)}"
+        msg += f" — streams arrêtés sur {_host_label(host_key)} : {', '.join(stopped_streams)}"
 
     return jsonify({
         "status": "success",
@@ -562,47 +631,61 @@ def api_monitoring_switch(stream_id, host_key):
 
 # ═══════════════════════════════════════════════════════════════
 # Volume ALSA (Option 1 — hardware volume)
+# Lot 2026.12.28-A : lecture ET réglage en UNE SEULE commande SSH.
+# Avant : détection Master/Speaker/PCM (3 SSH) + lecture (1 SSH) = jusqu'à
+# 4 SSH × 10 s = 40 s de réponse → le navigateur coupait la requête
+# (« NetworkError when attempting to fetch resource »).
 # ═══════════════════════════════════════════════════════════════
 
-def _detect_mixer_control(ssh_user, ssh_host):
-    """Détecte le control mixer disponible (Master, Speaker, PCM)."""
-    for control in ['Master', 'Speaker', 'PCM']:
-        rc, stdout, _ = _ssh_generic(ssh_user, ssh_host,
-                                      f"amixer -c 0 sget {control} 2>/dev/null")
-        if rc == 0 and stdout and 'Playback' in stdout:
-            return control
-    return None
+def _volume_cmd_get():
+    """Commande de lecture du volume ALSA (1 SSH, lot 2026.12.28-A).
+    Sortie attendue : 'Master|45%' (premier control de playback trouvé)."""
+    return ("for c in Master Speaker PCM; do "
+            "out=$(amixer -c 0 sget \"$c\" 2>/dev/null) && "
+            "echo \"$out\" | grep -q Playback && "
+            "{ echo \"$c|$(echo \"$out\" | grep -m1 -o '[0-9]\\{1,3\\}%')\"; exit 0; }; "
+            "done; exit 1")
+
+
+def _volume_cmd_set(volume):
+    """Commande de réglage du volume ALSA (1 SSH, lot 2026.12.28-A).
+    volume est un int validé côté Python (0-100) — aucune injection possible.
+    Sortie attendue : le nom du control réglé (ex. 'Master')."""
+    return ("for c in Master Speaker PCM; do "
+            "amixer -c 0 sget \"$c\" 2>/dev/null | grep -q Playback && "
+            "{ amixer -c 0 sset \"$c\" " + str(int(volume)) + "% >/dev/null && "
+            "echo \"$c\" && exit 0; }; "
+            "done; exit 1")
 
 
 def _get_volume_alsa(s):
-    """Lit le volume ALSA sur la machine assignée."""
+    """Lit le volume ALSA sur la machine assignée — en 1 seule commande SSH."""
     if not s.get("ssh_host"):
         return None
-    control = _detect_mixer_control(s["ssh_user"], s["ssh_host"])
-    if not control:
-        return None
     rc, stdout, _ = _ssh_generic(s["ssh_user"], s["ssh_host"],
-                                  f"amixer -c 0 sget {control}")
-    if rc != 0:
+                                 _volume_cmd_get(), timeout=SSH_TIMEOUT_LECTURE)
+    if rc != 0 or "|" not in stdout:
         return None
-    import re
-    match = re.search(r'\[(\d+)%\]', stdout)
-    return int(match.group(1)) if match else None
+    try:
+        return int(stdout.split("|", 1)[1].replace("%", "").strip())
+    except ValueError:
+        return None
 
 
 def _set_volume_alsa(s, volume):
-    """Set le volume ALSA sur la machine assignée."""
+    """Set le volume ALSA sur la machine assignée — en 1 seule commande SSH."""
     if not s.get("ssh_host"):
         return False, "Stream arrêté — pas de machine cible"
-    control = _detect_mixer_control(s["ssh_user"], s["ssh_host"])
-    if not control:
-        return False, "Aucun control mixer trouvé"
     volume = max(0, min(100, int(volume)))
-    rc, _, stderr = _ssh_generic(s["ssh_user"], s["ssh_host"],
-                                  f"amixer -c 0 sset {control} {volume}%")
+    rc, stdout, stderr = _ssh_generic(s["ssh_user"], s["ssh_host"],
+                                      _volume_cmd_set(volume),
+                                      timeout=SSH_TIMEOUT_LECTURE)
     if rc != 0:
+        if "Timeout SSH" in (stderr or ""):
+            return False, (f"{s['ssh_user']}@{s['ssh_host']} n'a pas répondu à temps "
+                           "(machine chargée ?) — réessayez")
         return False, stderr or "Échec réglage volume"
-    return True, f"Volume réglé à {volume}% (control: {control})"
+    return True, f"Volume réglé à {volume}% (control: {stdout or '?'})"
 
 
 @player_bp.route('/api/monitoring/volume/<stream_id>')
@@ -616,7 +699,9 @@ def api_monitoring_volume_get(stream_id):
         return jsonify({"status": "ok", "volume": None, "message": "Stream arrêté"})
     vol = _get_volume_alsa(s)
     if vol is None:
-        return jsonify({"status": "error", "message": "Impossible de lire le volume"}), 500
+        return jsonify({"status": "error",
+                        "message": (f"Impossible de lire le volume sur {_host_label(s.get('host_key'))} "
+                                    f"({s['ssh_user']}@{s['ssh_host']}) — machine injoignable ou chargée ?")}), 500
     return jsonify({"status": "ok", "volume": vol})
 
 
@@ -689,6 +774,42 @@ def _audience_proxy(endpoint, timeout=15):
             return jsonify({"error": "Agrégateur injoignable — voir logs worker Ubuntu"}), 503
 
     return jsonify({"error": "Timeout — le worker n'a pas répondu à temps"}), 504
+
+
+@player_bp.route('/api/monitoring/overview')
+@login_requis
+def api_monitoring_overview():
+    """État des DEUX streams en un appel (onglets de station + bandeau).
+
+    Lot 2026.12.28-A : chaque onglet de station affiche en continu son état
+    RÉEL (service actif ? hôte assigné ?) — plus besoin de cliquer sur un
+    onglet pour savoir ce qui tourne où. Un appel unique (1 SSH is-active
+    par stream non stoppé, timeout lecture) remplace un polling par onglet.
+    """
+    assignment = _read_assignment()
+    result = {}
+    for sid, stream in MONITORING_STREAMS.items():
+        host_key = assignment.get(sid, MONITORING_DEFAULT_HOST.get(sid, "dell"))
+        item = {
+            "label":         stream["label"],
+            "assigned_to":   host_key,
+            "host_label":    _host_label(host_key),
+            "service_actif": False,
+            "erreur":        "",
+        }
+        if host_key == "stopped":
+            item["erreur"] = "stopped"
+        else:
+            host_cfg = stream.get("hosts", {}).get(host_key)
+            if host_cfg:
+                rc, stdout, _ = _ssh_generic(host_cfg["ssh_user"], host_cfg["ssh_host"],
+                                             f"systemctl is-active {host_cfg['service_name']}",
+                                             timeout=SSH_TIMEOUT_LECTURE)
+                item["service_actif"] = (rc == 0 and stdout.strip() == "active")
+                if rc != 0:
+                    item["erreur"] = "ssh"
+        result[sid] = item
+    return jsonify({"status": "ok", "overview": result})
 
 
 @player_bp.route('/api/audience/realtime')

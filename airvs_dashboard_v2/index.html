@@ -5511,18 +5511,55 @@
                     </div>
                     <div class="card-body">
                         <!-- Phase 1 multi-stations (2026-10-29) : tabs pour sélectionner le stream -->
-                        <ul class="nav nav-tabs nav-fill mb-3" id="player_streams_tabs">
+                        <!-- Lot 2026.12.28-A : état temps réel de CHAQUE station dans son onglet :
+                             point vert = service actif · jaune = arrêté (assignment « stopped »)
+                             · rouge = machine injoignable · gris = inconnu. L'hôte assigné est
+                             affiché dans l'onglet — on sait ce qui tourne où SANS cliquer. -->
+                        <ul class="nav nav-tabs nav-fill mb-2" id="player_streams_tabs">
                             <li class="nav-item">
                                 <a class="nav-link active" data-stream="stream12" href="#" style="font-size:0.85em">
+                                    <span class="player-tab-dot etat-inconnu" id="tabdot-stream12"
+                                          title="État du service monitoring de cette station"></span>
                                     Station 7 <span class="badge bg-success ms-1">stream12</span>
+                                    <span class="badge text-bg-light ms-1 tabhost" id="tabhost-stream12"
+                                          style="font-size:0.72em;">chargement…</span>
                                 </a>
                             </li>
                             <li class="nav-item">
                                 <a class="nav-link" data-stream="stream6" href="#" style="font-size:0.85em">
+                                    <span class="player-tab-dot etat-inconnu" id="tabdot-stream6"
+                                          title="État du service monitoring de cette station"></span>
                                     Station 6 <span class="badge bg-primary ms-1">stream6</span>
+                                    <span class="badge text-bg-light ms-1 tabhost" id="tabhost-stream6"
+                                          style="font-size:0.72em;">chargement…</span>
                                 </a>
                             </li>
                         </ul>
+                        <!-- Lot 2026.12.28-A : bandeau « Affiché » — lève l'ambiguïté entre l'onglet
+                             sélectionné et les informations affichées en dessous -->
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small" id="monitoring_displayed_banner">
+                            <span class="badge text-bg-dark">Affiché</span>
+                            <strong id="monitoring_displayed_stream">Station 7 (stream12)</strong>
+                            <span class="text-muted">· monitoring par</span>
+                            <strong id="monitoring_displayed_host">…</strong>
+                            <span class="badge text-bg-secondary" id="monitoring_displayed_state">…</span>
+                        </div>
+                        <!-- Lot 2026.12.28-A : progression d'une bascule d'hôte (étapes + chrono) —
+                             remplace le dropdown figé sans indication pendant les SSH successifs -->
+                        <div id="monitoring_switch_progress" class="mb-2" style="display:none;">
+                            <div class="progress" style="height: 8px;">
+                                <div id="monitoring_switch_progress_bar" class="progress-bar progress-bar-striped progress-bar-animated bg-info" style="width:100%"></div>
+                            </div>
+                            <div class="small text-muted mt-1" id="monitoring_switch_steps"></div>
+                        </div>
+                        <!-- Lot 2026.12.28-A : messages du panneau monitoring (remplace les alert()
+                             bloquants — bascules, volume, actions service) -->
+                        <div id="monitoring_message" class="alert alert-dismissible fade show mb-2" role="alert"
+                             style="display:none; padding:.5rem .75rem; font-size:.85em;">
+                            <span id="monitoring_message_text"></span>
+                            <button type="button" class="btn-close" style="font-size:.6em;"
+                                    onclick="document.getElementById('monitoring_message').style.display='none';"></button>
+                        </div>
                         <!-- Phase 2 (2026-10-29) : dropdown + slider volume pour le monitoring -->
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <div class="input-group input-group-sm" style="width: auto;">
@@ -6032,8 +6069,8 @@
 <script src="/static/js/modules/shazam-animateurs.js?v=9"></script>
 <!-- PHASE 3 - Étape 2/5 : shazam-animateurs (appel direct window._onShazamMatchResult / window._onAnimateursMatchResult) -->
 <!-- ══════════════════════════════════════════════════ -->
-<script src="/static/js/modules/pont-player.js?v=2"></script>
-<!-- PHASE 3 - Étape 3/5 : pont-player (player, archives, flux, spectrum, lecteur) — lot 2026.12.27-A : ?v=2 (résilience SSH monitoring) -->
+<script src="/static/js/modules/pont-player.js?v=3"></script>
+<!-- PHASE 3 - Étape 3/5 : pont-player (player, archives, flux, spectrum, lecteur) — lot 2026.12.27-A : ?v=2 (résilience SSH monitoring) · lot 2026.12.28-A : ?v=3 (onglets temps réel + bascule robuste + volume 1 SSH) -->
 <script src="/static/js/modules/stats-audience.js?v=1"></script>
 <!-- PHASE 3 - Étape 4/5 : stats-audience (onglet Audience, stats agrégées) -->
 <script src="/static/js/modules/sync-azuracast.js?v=18"></script>
