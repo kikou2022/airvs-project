@@ -2,156 +2,173 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour : 27/12/2026 — lot « 2026.12.27-A » (résilience SSH du
-> monitoring player : garde « stopped », timeout journal 30 s +
-> ConnectTimeout 8 s, option « ⛔ Arrêté » visible dans le sélecteur,
-> rafraîchissements statut/journal décalés) — livré par INSTALLATEUR
-> AUTOCONTENU, en attente d'application** · base : lots 25-B et 26-A
-> APPLIQUÉS ET POUSSÉS (origin/main à jour) · Rédaction : session agent
-> IA du 27/12.
+> **Mis à jour : 28/12/2026 — lot « 2026.12.28-A » (monitoring antenne :
+> visibilité des onglets de station, bascule d'hôte robuste, volume en
+> 1 SSH, overview temps réel) — livré par INSTALLATEUR AUTOCONTENU, en
+> attente d'application** · base : lot 2026.12.27-A APPLIQUÉ en local
+> (non poussé — origin/main est à a29d150, lot 26-A) · les commits 27-A
+> et 28-A partiront ENSEMBLE au push · Rédaction : session agent IA du
+> 28/12.
 
-## Dernière étape — Lot 2026.12.27-A : résilience SSH du monitoring player (onglet Pont Player)
+## Dernière étape — Lot 2026.12.28-A : le panneau Monitoring antenne répond aux 4 retours d'exploitation
 
-### 0. Origine (27/12)
+### 0. Origine (28/12)
 
-- Incident en deux temps sur l'onglet Pont Player :
-  (1) `monitoring_assignment.json` portait `stream12: "stopped"`
-  (arrêt volontaire, Option C) — la relance du player .30 depuis l'UI
-  était impossible : le dropdown d'hôte n'affiche PAS l'état « arrêté »
-  (aucune option sélectionnée → le navigateur montre le premier hôte,
-  DELL, qui n'est PAS l'état réel), les boutons renvoient un « Stream
-  arrêté » sec sans recette, et la route `/relancer_flux` construisait
-  carrément `ssh None@None`. Correctif rapide manuel (PowerShell) :
-  `stream12 → "dell"` → la relance du player .30 a fonctionné.
-  (2) juste après, le journal du player affichait « ⚠ Timeout SSH
-  (10s) » : le journalctl est lu par SSH avec un timeout subprocess de
-  10 s non paramétrable, et la page rafraîchit statut ET journal 1,5 s
-  après l'action — deux poignées de main SSH simultanées vers une
-  machine alors chargée (démarrage du service : mpv, ALSA, DB), le tout
-  sur un flux permanent (statut toutes les 15 s, flux toutes les 10 s —
-  chaque appel ouvre une NOUVELLE session SSH ; l'OpenSSH de Windows ne
-  fait pas de multiplexage).
-- L'exploitant demande le lot de correctif conforme à la norme
-  installateur autocontenu (§5).
+Recette du lot 27-A (résilience SSH monitoring) par l'exploitant :
+quatre retours, après la reprise manuelle du monitoring du 27/12
+(réécriture de `monitoring_assignment.json` : stream12 sur dell,
+stream6 sur k53sc) :
 
-### 1. Contenu livré — 2 commits (1 fix + 1 docs(cr), protocole §4)
+1. **« ⚠ Stream arrêté (assignment « stopped ») — réactivez-le via le
+   sélecteur d'hôte du panneau monitoring »** (message 27-A, validé)
+   pour la station 6 basculée sur .30 : la réactivation par le
+   sélecteur est LENTE et sans retour — « pas simple d'identifier ce
+   qui se déroule ».
+2. **« Échec démarrage sur dell : Timeout SSH (10s) —
+   sebastien@192.168.1.30 ne repond pas assez vite (machine chargée ?) »**
+   alors que le monitoring FINIT par se lancer : faux échec —
+   l'implémentation 27-A n'a pas touché la route de bascule
+   (`api_monitoring_switch` reste à 10 s, sans relecture d'état), et
+   le rollback redémarrait alors l'ancien service en double.
+3. **« Erreur réseau volume : NetworkError when attempting to fetch
+   resource »** : la lecture du volume faisait jusqu'à 4 SSH de 10 s
+   (détection Master/Speaker/PCM + lecture) = jusqu'à 40 s de réponse
+   — le navigateur coupait la requête.
+4. **Visibilité des 2 onglets de station** : impossible de savoir
+   lequel est actif et lequel affiche ses informations en dessous.
+
+### 1. Contenu livré — 2 commits (1 feat + 1 docs(cr), protocole §4)
 
 | Fichier | Nature |
 |---|---|
-| `airvs_dashboard_v2/utils.py` | `_ssh_debian3` / `_ssh_generic` : timeout **paramétrable** (10 s par défaut) ; **`ConnectTimeout=8`** dans la commande ssh (un hôte injoignable échoue VITE avec le message propre de ssh, distinguable du timeout global) ; le message de timeout cite le délai ET l'hôte — plus de « Timeout SSH (10s) » brut |
-| `airvs_dashboard_v2/blueprints/player.py` | journal du player lu avec **timeout=30** (journalctl sur machine chargée pouvait dépasser 10 s → « ⚠ Timeout SSH (10s) » juste après une relance RÉUSSIE) ; **garde « stopped »** sur `relancer_flux` (avant : `ssh None@None`) ; message « Stream arrêté » **actionnable** (« réactivez-le via le sélecteur d'hôte du panneau monitoring ») ; `PLAYER_BP_VERSION = "2026.12.27-A"` (marqueur du lot) |
-| `airvs_dashboard_v2/static/js/modules/pont-player.js` | statut puis journal **décalés** après une action (1500/4000 ms) et après un changement de flux (2000/4500 ms) — plus de poignées de main SSH concurrentes sur une machine chargée ; option **« ⛔ Arrêté (aucun hôte) »** toujours construite dans le dropdown et sélectionnée quand l'assignment est « stopped » ; libellés de bascule adaptés (arrêt pur vs stop-and-replace) ; libellé volume testé au préfixe |
-| `airvs_dashboard_v2/index.html` | `pont-player.js ?v=1 → ?v=2` (cache-buster — le navigateur ne servira plus l'ancien JS) |
+| `airvs_dashboard_v2/blueprints/player.py` | `PLAYER_BP_VERSION = "2026.12.28-A"` (marqueur de base pour le lot suivant) ; `SSH_SYSTEMCTL_TIMEOUT = 25` : start/stop/restart/switch/relancer_flux passent par le helper `_systemctl_ssh` ; **garde anti-faux-échec** : sur timeout au start, RELECTURE `is-active` — service actif => succès assumé et AUCUN rollback (le piège du 28/12) ; rollback seulement sur échec réel, avec message complet « Échec démarrage sur DELL .30 (sebastien@192.168.1.30) : … » ; **volume ALSA en 1 SEULE commande SSH** (lecture « Master\|45% » et réglage, clamp 0-100 conservé) ; **NOUVELLE route `/api/monitoring/overview`** : état des 2 streams + assignment en un appel (1 SSH `is-active` par stream non stoppé, timeout lecture) ; `_host_label` (DELL .30 / K53SC .37 / Arrêté). Tout le lot 27-A est conservé (journal 30 s, garde stopped, message actionnable) |
+| `airvs_dashboard_v2/index.html` | onglets de station : **point d'état temps réel** (vert actif / jaune arrêté / rouge injoignable / gris inconnu) + **badge hôte dans chaque onglet** ; **bandeau « Affiché »** (station + hôte + état) sous les onglets ; **zone de progression de bascule** (barre animée + étapes + chrono) ; **zone de messages** (remplace les alert bloquants) ; cache-buster `pont-player.js?v=3` (le ?v=2 était pris par le 27-A) |
+| `airvs_dashboard_v2/static/css/style.css` | `.player-tab-dot` + 4 états ; onglet sélectionné souligné bleu franc (inset 3 px #0d6efd) |
+| `airvs_dashboard_v2/static/js/modules/pont-player.js` | `MONITORING_UI_VERSION = "2026.12.28-A"` ; polling **overview toutes les 20 s** (les 2 onglets vivent en continu) ; onglet mémorisé dans l'URL (`#stream6`) et restauré au chargement ; état « stopped » EXPLICITE dans la carte statut (« Monitoring arrêté — choisissez un hôte pour réactiver »), détection par préfixe ; bascule : **pré-annonce des streams qui seront arrêtés** (conflit carte son ALSA) AVANT le confirm, progression étape par étape + chrono PENDANT, résultat en bandeau + **bouton « Réactiver stream12 sur K53SC .37 » en 1 clic** APRÈS ; volume : `fetchAvecTimeout` (AbortController 15 s) + messages explicites (« machine chargée ? réessayez ») — fin des NetworkError nus ; l'option « ⛔ Arrêté (aucun hôte) » et les rafraîchissements décalés du 27-A sont CONSERVÉS |
 
-### 2. Pourquoi ça marche
+`utils.py` n'est PAS retouché : le lot 27-A y a déjà mis les timeouts
+paramétrables + ConnectTimeout — le 28-A vérifie leur présence
+(non-régression testée M2).
 
-- La relance sur un stream « stopped » dit désormais exactement quoi
-  faire (le sélecteur d'hôte) — plus jamais d'édition manuelle du JSON ;
-  l'option « ⛔ Arrêté » affiche l'état RÉEL dans le dropdown (fin de la
-  confusion du 27/12 : le dropdown montrait DELL alors que l'assignment
-  était « stopped »).
-- Journal à 30 s + ConnectTimeout 8 s : un journalctl lent sur une
-  machine qui vient de relancer son service passe ; un hôte réellement
-  injoignable est signalé en 8 s avec le message de ssh (et non plus le
-  timeout brut du subprocess).
-- Rafraîchissements décalés : plus jamais deux SSH simultanés vers la
-  même machine juste après une action.
+### 2. Pourquoi ça marchera (mécanique)
 
-### 3. Tests hors-ligne — 31/31 PASS (rejoués sur témoin)
+- Le faux échec du 28/12 disparaît : `systemctl start` dans la bascule
+  dispose de 25 s (au lieu de 10) ; s'il expire quand même, `is-active`
+  tranche — le service démarre réellement => la bascule est un succès
+  et l'ancien service n'est PAS relancé en double sur l'hôte libéré.
+- La réactivation d'un stream « stopped » (retour n° 1) devient lisible :
+  l'onglet de la station montre en continu son état ET son hôte
+  (badge + point coloré) ; la carte statut dit « Monitoring arrêté » ;
+  la bascule affiche ses étapes et son chrono, et propose la
+  réactivation de l'autre station en 1 clic.
+- Le bandeau « Affiché » lève l'ambiguïté entre l'onglet sélectionné
+  et les infos en dessous (retour n° 4).
+- Le NetworkError du volume (retour n° 3) disparaît à la racine : la
+  lecture ET le réglage tiennent en 1 SSH de 10 s (réponse < ~11 s au
+  lieu de 40 s), et côté navigateur le fetch est borné à 15 s avec un
+  message explicite en cas de dépassement.
 
-`test_lot_20261227a.py` (embarqué dans l'installateur — stdlib seule,
-aucun réseau, aucun module externe : la repo de la pige n'a pas
-flask/dotenv) : **V1-V3** versions (marqueur du lot ; générateur
-2026.12.26-A et WORKER_VERSION 2026.12.25-B inchangés — aucun fichier
-worker modifié) · **C1** config réelle du dépôt (Debian 3 =
-sebastien@192.168.1.30) · **S1-S6** helpers SSH réels de utils.py
-(extraction texte + instrumentation : signature timeout,
-ConnectTimeout=8, `min(8, timeout)`, message « Timeout SSH (30s) —
-user@host … », passthrough des défauts) · **P0-P6** helpers player
-réels avec la VRAIE config MONITORING_STREAMS extraite de config.py
-(assignment « stopped » → config minimale ; hosts réels dell/k53sc ;
-message actionnable ; transmission du timeout ; fallback du fichier
-d'assignment absent) · **R1-R3** routes (garde dans relancer_flux, plus
-de `None@None`, journal timeout=30, les 28 routes du blueprint toujours
-là) · **J1-J7** frontend (rafraîchissements décalés 1500/4000 et
-2000/4500, option « ⛔ Arrêté », libellés bascule, polling 15 s intact,
-cache-buster ?v=2, libellé volume au préfixe) · **N1** non-régression
-26-A (iframe Séquences toujours doublée).
+### 3. Tests hors-ligne — 70/70 PASS (rejoués sur témoin)
 
-### 4. Livraison — installateur autocontenu (norme §5)
+`test_lot_20261228a.py` (embarqué dans l'installateur) : M1 marqueurs
+de version (JS + PLAYER_BP_VERSION 28-A + ?v=3) · M2 base 27-A
+conservée dans utils.py (timeouts paramétrables, ConnectTimeout ×2,
+message « machine chargee ») · M3 `_systemctl_ssh` (timeout 25 + garde
+is-active ; stop exclu de la garde) · M4 `api_monitoring_switch`
+COMPORTEMENTAL : bascule avec start lent => SUCCÈS sans rollback ni
+double démarrage ; échec réel => rollback 1 fois sur l'ancien hôte +
+assignment intact + message complet · M5 volume : lecture et réglage
+en 1 SSH, parse « Master\|45% », clamp 150→100 · M6
+`/api/monitoring/overview` : 2 stations actives en 1 appel, stopped
+sans SSH, machine injoignable => erreur=ssh · M7 index.html (ids
+onglets, bandeau, progression, messages, badges conservés) · M8
+style.css · M9 pont-player.js (polling 20 s, hash, stopped explicite
+par préfixe, AbortController, réactivation 1 clic, pré-annonce carte
+son, fin des alert nus, option ⛔ et délais décalés 27-A conservés) ·
+M10 non-régression (routes, assignment.json intact, journal 30 s,
+garde stopped, CR).
 
-- **`installe_lot_20261227A.sh`** : UN fichier contenant les 2 patchs
-  git + la recette 31 tests ; `bash installe_lot_20261227A.sh` fait tout
-  (contrôle md5 interne, nettoyage d'une session git am interrompue le
-  cas échéant, git am des 2 commits — LOCAUX, rien n'est poussé —,
-  recette depuis la racine de la repo). Ré-exécutable sans risque
-  (2ᵉ passage : lot détecté, recette seule). md5 publié dans le chat.
-- Prérequis : lot 2026.12.26-A appliqué (le contrôleur vérifie le
-  générateur 2026.12.26-A et le marqueur PLAYER_BP_VERSION, il refuse
-  sinon avec un message explicite). Annulation : `git reset --hard
-  HEAD~2` (retire les 2 commits du lot 27-A uniquement).
+### 4. Livraison — installateur autocontenu (protocole §5)
+
+- **`installe_lot_20261228A.sh`** : UN fichier contenant les 2 patchs
+  git + la recette 70 tests ; `bash installe_lot_20261228A.sh` fait
+  tout (contrôle md5 interne, nettoyage d'une session git am
+  interrompue le cas échéant, contrôle de base sur PLAYER_BP_VERSION,
+  git am des 2 commits — LOCAUX, rien n'est poussé —, recette depuis
+  la racine de la repo). Ré-exécutable sans risque (2ᵉ passage : lot
+  détecté, recette seule). md5 publié dans le chat.
+- Prérequis : lot 2026.12.27-A appliqué (PLAYER_BP_VERSION
+  « 2026.12.27-A » détecté — le contrôleur refuse sinon). Annulation
+  du lot seul : `git reset --hard HEAD~2` (les 2 commits 27-A restent).
 
 ### 5. Déploiement et recette (protocole §1/§2)
 
-1. **AUCUN redémarrage du worker .17** : le lot ne touche AUCUN fichier
-   `airvs_worker/` (le git am ne fait qu'avancer la repo — le worker
-   tourne en place, rien ne change pour lui).
-2. Déployer le dashboard : `airvs_dashboard_v2/deploy_dashboard_vers_windows.sh`
-   puis relancer Flask sur .39 (utils.py, player.py, pont-player.js,
-   index.html).
-3. Recette navigateur (Ctrl+Shift+R d'abord — pont-player.js ?v=2) :
-   onglet « Pont Player » → (a) dropdown hôte de stream12 : « DELL
-   .30 » ET « ⛔ Arrêté (aucun hôte) » listés, la valeur affichée =
-   l'état réel ; (b) « 🔄 Redémarrer le player » → alert de succès →
-   journal rafraîchi à +4 s SANS « ⚠ Timeout SSH » ; (c) bascule
-   « ⛔ Arrêté » → « DELL .30 » → service démarré + assignment réécrit
-   par l'UI (plus jamais à la main) ; (d) sur un stream arrêté :
-   libellé volume « Arrêté ».
-4. Push : `git push origin main` — les 2 commits du lot 27-A partent
-   seuls (25-B et 26-A sont déjà poussés).
+1. Worker .17 : NON modifié par ce lot — aucun redémarrage requis.
+2. `airvs_dashboard_v2/deploy_dashboard_vers_windows.sh` + relance
+   Flask sur .39 (player.py, index.html, pont-player.js?v=3,
+   style.css — utils.py est inchangé par le lot mais le déploiement
+   le recopie à l'identique).
+3. Recette navigateur (Ctrl+Shift+R) : onglets monitoring — chaque
+   station montre un point d'état + son hôte ; bandeau « Affiché »
+   cohérent avec l'onglet cliqué ; l'URL porte #stream6 après clic,
+   conservée au rechargement. Bascule stream6 → DELL .30 : le confirm
+   pré-annonce l'arrêt de stream12 ; barre de progression + étapes ;
+   à la fin, bandeau + bouton « Réactiver stream12 sur K53SC .37 » → 1
+   clic re-bascule. Le slider volume répond en ~1 s (1 SSH) et ne
+   produit plus de NetworkError ; en cas de machine chargée, message
+   explicite. Sur une station « stopped » : carte statut jaune
+   « Monitoring arrêté » + consigne de réactivation.
+4. Push unique après recette OK (`git push origin main`) : les 4
+   commits locaux (27-A feat+docs et 28-A feat+docs) partent
+   ENSEMBLE.
 
 ### 6. Points de vigilance
 
-1. Worker non modifié : WORKER_VERSION 2026.12.25-B et
-   VERSION_GENERATEUR 2026.12.26-A inchangés — l'appariement
-   worker/dashboard reste en place (aucune garde de déploiement jouée).
-2. `categories_radiodj.json` : modification locale non commitée
-   (dossier 22/12) — toujours hors périmètre, aucun patch du lot ne la
-   touche.
-3. Le lot rend la page RÉSILIENTE, il ne change pas la machine cible :
-   si des timeouts persistent AU REPOS (hors relance), investiguer
-   .30 (charge, sshd : UseDNS, MaxStartups) — le nouveau message cite
-   désormais l'hôte et le délai accordé, ce qui distinguera « connexion
-   impossible » (échec ssh à 8 s) de « machine lente » (timeout à 30 s).
-4. `monitoring_assignment.json` reste le fichier de vérité (édité à la
-   main le 27/12 : stream12 → dell) — depuis ce lot, l'UI le réécrit
-   proprement via `/api/monitoring/switch` dans les deux sens
-   (host ↔ stopped).
+1. `monitoring_assignment.json` n'est PAS modifié par le lot (le
+   fichier de prod garde l'état réel écrit le 27/12 à la main) — la
+   recette vérifie sa structure intacte.
+2. `/api/monitoring/overview` fait 2 SSH `is-active` toutes les 20 s
+   (un par stream non stoppé) : négligeable devant le polling existant
+   (statut 15 s + flux 10 s), et le stream « stopped » ne déclenche
+   AUCUN SSH.
+3. La garde is-active s'applique uniquement à start/restart : un STOP
+   lent reste un échec retourné tel quel (systemctl finit de toute
+   façon sa file — pas de double arrêt possible).
+4. Les navigateurs doivent accepter AbortController (Firefox 57+) —
+   déjà requis par le reste du dashboard (Bootstrap 5.2+).
+5. `categories_radiodj.json` : modification locale non commitée
+   (dossier 22/12) — toujours hors périmètre, aucun patch du lot ne
+   la touche.
 
 ## Contexte antérieur (clos — détail dans `git log`)
 
-- **Lots 2026.12.25-B et 2026.12.26-A** : appliqués, recettes OK,
-  POUSSÉS — origin/main à jour (base du présent lot).
-- Incident livraison 25-26/12 (dossier multi-fichiers incomplet sur la
-  pige + session git am interrompue) : clos par la norme installateur
-  autocontenu (§5).
-- Lot 22/12-A + hotfix 22/12-B (onglet Séquences) : poussés le 25/12.
-- Lots 2026.12.10-A/B/C, 2026.12.17-A : clos, poussés. Diagnostic FLAC :
-  en attente exploitant. 21.4-a auto-purge : observation active.
+- **Lot 2026.12.27-A (résilience SSH monitoring player)** : appliqué
+  en local (base du présent lot), NON POUSSÉ — recette exploitation
+  en cours → les retours du 28/12 ci-dessus en découlent ; pousse
+  avec le présent lot.
+- **Lot 2026.12.26-A (ergonomie de la grille)** + lot 2026.12.25-B :
+  POUSSÉS (origin/main a29d150) — recette exploitation OK.
+- Lot 22/12-A + hotfix 22/12-B (onglet Séquences) : POUSSÉS le 25/12.
+- Incident livraison 25-26/12 : clos par la norme installateur
+  autocontenu (§5 amendé) — installateurs 25-B, 26-A puis 27-A
+  exécutés avec succès.
+- 27/12 : reprise manuelle du monitoring par l'exploitant
+  (monitoring_assignment.json réécrit — stream12 sur dell, stream6
+  sur k53sc ; player relancé).
+- Lots 2026.12.10-A/B/C, 2026.12.17-A : clos, poussés. Diagnostic FLAC
+  : en attente exploitant. 21.4-a auto-purge : observation active.
   Vigilance clé API worker ~ligne 211 : lot dédié.
 
 ## État Phase 21
 
 - 21.1 FAIT · 21.3 FAIT · 21.2 CLOS · **21.4-a OBSERVATION ACTIVE** ;
-  lots 11.30, 12.10, 12.17, 22/12, 25-B, 26-A : clos/poussés ;
-  **lot 27-A LIVRÉ (installateur) — application, déploiement, recette
-  puis push EN ATTENTE** ; 21.5 mis de côté ; reste 21.6 (~2-3 j) ;
-  21.7 P3/P4.
-- **Prochaines étapes** : (1) `bash installe_lot_20261227A.sh` →
-  déploiement §5 → recette → push ; (2) diagnostic FLAC → lot D
-  éventuel ; (3) évolution UI monitoring (le présent lot couvre la
-  résilience SSH ; les demandes d'affichage restent ouvertes) ;
-  (4) promotion nocturne, enquête crons/backup AzuraCast #2, orphelin
-  « GINETTE KOLINKA », /tmp 50478 ; (5) runs 21.4-a puis bascule
-  execution ; (6) décision clé API worker ; (7) jumeaux AzuraCast
-  27418 (21.5) ; (8) 21.7 P3, annexe A, P4 ; (9) 21.6.
+  lots 11.30, 12.10, 12.17, 22/12, 25-B, 26-A : clos/poussés ; **lot
+  27-A appliqué (non poussé) · lot 2026.12.28-A LIVRÉ (installateur)
+  — application, déploiement, recette puis push unique des 4 commits
+  EN ATTENTE** ; 21.5 mis de côté ; reste 21.6 (~2-3 j) ; 21.7 P3/P4.
+- **Prochaines étapes** : (1) `bash installe_lot_20261228A.sh` →
+  déploiement §5 → recette → push unique ; (2) diagnostic FLAC → lot D
+  éventuel ; (3) promotion nocturne, enquête crons/backup AzuraCast #2,
+  orphelin « GINETTE KOLINKA », /tmp 50478 ; (4) runs 21.4-a puis
+  bascule execution ; (5) décision clé API worker ; (6) jumeaux
+  AzuraCast 27418 (21.5) ; (7) 21.7 P3, annexe A, P4 ; (8) 21.6.
