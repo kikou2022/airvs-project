@@ -107,6 +107,7 @@
         var currentHost = sel.dataset.currentHost || '';
         if (currentHost === 'dell') return 'DELL .30';
         if (currentHost === 'k53sc') return 'K53SC .37';
+        if (currentHost === 'stopped') return 'aucun hôte (stream arrêté)';
         return 'le serveur';
     }
 
@@ -119,11 +120,17 @@
             .then(function(data) {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
-                // Petit délai avant de refresh le status
+                // Lot 2026.12.27-A : délai AVANT de rafraîchir le statut, puis le
+                // journal un peu plus tard — juste après une relance, la machine
+                // cible est chargée (mpv, ALSA, DB) : décaler les deux appels SSH
+                // évite de faire concourir deux poignées de main SSH et le
+                // « ⚠ Timeout SSH » dans le journal.
                 setTimeout(function() {
                     fetchPlayerStatus();
-                    fetchPlayerJournal();
                 }, 1500);
+                setTimeout(function() {
+                    fetchPlayerJournal();
+                }, 4000);
                 alert(data.message);
             })
             .catch(function() {
@@ -331,10 +338,14 @@
             btn.innerHTML = '🔄 Changer de flux';
             alert(data.message);
             fetchFluxConfig();
+            // Lot 2026.12.27-A : statut puis journal décalés (machine chargée
+            // juste après le changement de flux — même motif que playerAction).
             setTimeout(function() {
                 fetchPlayerStatus();
-                fetchPlayerJournal();
             }, 2000);
+            setTimeout(function() {
+                fetchPlayerJournal();
+            }, 4500);
         })
         .catch(function() {
             btn.disabled = false;
@@ -745,6 +756,14 @@
                     var label = h === 'dell' ? 'DELL .30' : (h === 'k53sc' ? 'K53SC .37' : h);
                     html += '<option value="' + h + '"' + selected + '>' + label + '</option>';
                 });
+                // Lot 2026.12.27-A : option « ⛔ Arrêté » TOUJOURS visible et
+                // sélectionnée quand c'est l'état réel — avant, un stream assigné
+                // « stopped » n'apparaissait nulle part dans le dropdown (aucune
+                // option sélectionnée → le navigateur affichait le 1er hôte :
+                // confusion, l'exploitant a dû éditer le JSON à la main).
+                html += '<option value="stopped"'
+                      + (streamInfo.assigned_to === 'stopped' ? ' selected' : '')
+                      + '>⛔ Arrêté (aucun hôte)</option>';
                 sel.innerHTML = html;
             })
             .catch(function(err) {
@@ -768,7 +787,9 @@
                 } else {
                     slider.value = 0;
                     slider.disabled = true;
-                    label.textContent = data.message === 'Stream arrêté' ? 'Arrêté' : '—';
+                    // Lot 2026.12.27-A : le message backend « Stream arrêté (… » est
+                    // désormais plus long — préfixe au lieu d'égalité stricte.
+                    label.textContent = String(data.message || '').indexOf('Stream arrêté') === 0 ? 'Arrêté' : '—';
                 }
             })
             .catch(function(err) {
@@ -816,14 +837,20 @@
         if (newHost === currentHost) return;
 
         var streamLabel = currentStreamId === 'stream12' ? 'Station 7 (stream12)' : 'Station 6 (stream6)';
-        var newHostLabel = newHost === 'dell' ? 'DELL .30' : 'K53SC .37';
-        var currentHostLabel = currentHost === 'dell' ? 'DELL .30' : 'K53SC .37';
+        // Lot 2026.12.27-A : libellés et message adaptés à « stopped »
+        var newHostLabel = newHost === 'dell' ? 'DELL .30'
+            : (newHost === 'k53sc' ? 'K53SC .37' : '⛔ Arrêté (aucun hôte)');
+        var currentHostLabel = currentHost === 'dell' ? 'DELL .30'
+            : (currentHost === 'k53sc' ? 'K53SC .37'
+            : (currentHost === 'stopped' ? '⛔ Arrêté' : 'le serveur'));
+        var actionTxt = newHost === 'stopped'
+            ? 'Le service actuel sera ARRÊTÉ (aucun redémarrage ailleurs).'
+            : 'Le service actuel sera arrêté et le nouveau sera démarré.\nL\'audio peut être coupé pendant quelques secondes.';
 
         if (!confirm(
             'Basculer le monitoring de ' + streamLabel + '\n' +
             'de ' + currentHostLabel + ' vers ' + newHostLabel + ' ?\n\n' +
-            'Le service actuel sera arrêté et le nouveau sera démarré.\n' +
-            'L\'audio peut être coupé pendant quelques secondes.'
+            actionTxt
         )) {
             // Annulé : remettre le dropdown à la valeur courante
             fetchMonitoringAssignment();

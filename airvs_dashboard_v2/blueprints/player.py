@@ -40,6 +40,11 @@ _logging2 = _logging2.getLogger(__name__)
 
 player_bp = Blueprint('player', __name__)
 
+# Lot 2026.12.27-A — résilience SSH du monitoring player (CR du lot) :
+# garde « stopped » sur relancer_flux, timeout paramétrable du journal (30 s),
+# message « Stream arrêté » actionnable, option « ⛔ Arrêté » dans le dropdown.
+PLAYER_BP_VERSION = "2026.12.27-A"
+
 
 # ═══════════════════════════════════════════
 # Helpers multi-stations
@@ -105,11 +110,14 @@ def _get_stream_config(stream_id=None):
     }
 
 
-def _ssh_stream(s, cmd):
+def _ssh_stream(s, cmd, timeout=10):
     if not s.get("ssh_host"):
-        return -1, "", "Stream arrêté"
-    """SSH vers la machine du stream config s."""
-    return _ssh_generic(s['ssh_user'], s['ssh_host'], cmd)
+        # Lot 2026.12.27-A : message actionnable (avant : « Stream arrêté » sec,
+        # sans dire comment réactiver — l'exploitant a dû éditer le JSON à la main).
+        return -1, "", ("Stream arrêté (assignment « stopped ») — réactivez-le "
+                        "via le sélecteur d'hôte du panneau monitoring")
+    """SSH vers la machine du stream config s (timeout paramétrable)."""
+    return _ssh_generic(s['ssh_user'], s['ssh_host'], cmd, timeout=timeout)
 
 
 def _ssh_cat_file_stream(s, remote_path):
@@ -198,17 +206,21 @@ def relancer_flux(stream_id=None):
     s = _get_stream_config(stream_id)
     if not s:
         return jsonify({"status": "error", "message": f"Stream inconnu: {stream_id}"}), 404
+    if not s.get("ssh_host"):
+        # Lot 2026.12.27-A : garde « stopped » — avant, la commande SSH était
+        # construite avec None@None (ssh_host vide pour un stream arrêté).
+        return jsonify({"status": "error",
+                        "message": "Stream arrêté (assignment « stopped ») — "
+                                   "réactivez-le via le sélecteur d'hôte du "
+                                   "panneau monitoring"}), 400
     try:
-        cmd = [
-            "ssh", f"{s['ssh_user']}@{s['ssh_host']}",
-            f"sudo systemctl restart {s['service_name']}"
-        ]
-        result = sp.run(cmd, capture_output=True, text=True, timeout=10,
-                        creationflags=_SUBPROCESS_CREATIONFLAGS)
-        if result.returncode == 0:
+        # Lot 2026.12.27-A : passe par _ssh_stream (BatchMode, StrictHostKeyChecking,
+        # ConnectTimeout, timeout paramétrable) au lieu d'un sp.run direct.
+        rc, stdout, stderr = _ssh_stream(s, f"sudo systemctl restart {s['service_name']}")
+        if rc == 0:
             return jsonify({"status": "success", "message": f"Redémarrage envoyé à {s['label']}."})
         else:
-            return jsonify({"status": "error", "message": f"Erreur SSH : {result.stderr or 'sortie vide'}"}), 500
+            return jsonify({"status": "error", "message": f"Erreur SSH : {stderr or stdout or 'sortie vide'}"}), 500
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -348,9 +360,13 @@ def api_airvs_player_journal(stream_id=None):
         return jsonify({"status": "error", "journal": f"Stream inconnu: {stream_id}"}), 404
     lignes = request.args.get('lignes', 50, type=int)
     lignes = min(lignes, 200)
+    # Lot 2026.12.27-A : 30 s au lieu de 10 — juste après une relance du service,
+    # la machine cible est chargée (mpv, ALSA, DB) et la lecture journalctl
+    # pouvait dépasser 10 s : la page affichait « ⚠ Timeout SSH (10s) » après
+    # une relance pourtant RÉUSSIE.
     rc, stdout, stderr = _ssh_stream(s,
-        f"journalctl -u {s['service_name']} --no-pager -n {lignes} --output=cat"
-    )
+        f"journalctl -u {s['service_name']} --no-pager -n {lignes} --output=cat",
+        timeout=30)
     if rc == 0:
         if stdout:
             return jsonify({"status": "ok", "journal": stdout})

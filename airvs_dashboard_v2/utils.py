@@ -147,40 +147,57 @@ def _charger_config_json():
         return {}
 
 
-def _ssh_debian3(commande):
-    """Execute une commande SSH sur Debian 3 et retourne (returncode, stdout, stderr)."""
+def _ssh_debian3(commande, timeout=10):
+    """Execute une commande SSH sur Debian 3 et retourne (returncode, stdout, stderr).
+
+    Lot 2026.12.27-A : timeout PARAMETRABLE (10 s par defaut) et
+    ConnectTimeout=8 — une machine injoignable echoue VITE avec un message
+    ssh explicite, au lieu d'attendre le timeout global du subprocess ;
+    le message de timeout cite le delai reellement accorde.
+    """
     from config import DEBIAN_3_SSH_USER, DEBIAN_3_IP, _SUBPROCESS_CREATIONFLAGS
     try:
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+               "-o", f"ConnectTimeout={min(8, timeout)}",
        f"{DEBIAN_3_SSH_USER}@{DEBIAN_3_IP}", commande]
         result = sp.run(cmd, capture_output=True, text=True,
                         encoding='utf-8', errors='replace',
-                        timeout=10, creationflags=_SUBPROCESS_CREATIONFLAGS)
+                        timeout=timeout, creationflags=_SUBPROCESS_CREATIONFLAGS)
         # Defensif : stdout/stderr peuvent etre None dans certains cas limites
         return result.returncode, (result.stdout or "").strip(), (result.stderr or "").strip()
     except sp.TimeoutExpired:
-        return -1, "", "Timeout SSH (10s)"
+        return -1, "", (f"Timeout SSH ({timeout}s) — {DEBIAN_3_SSH_USER}@{DEBIAN_3_IP} "
+                        "ne repond pas assez vite (machine chargee ?)")
     except Exception as e:
         return -1, "", str(e)
 
 
-def _ssh_generic(user, host, commande):
+def _ssh_generic(user, host, commande, timeout=10):
     """Execute une commande SSH sur n'importe quelle machine.
     Version generique de _ssh_debian3 (qui est hardcodee pour Debian 3).
 
     Phase 1 multi-stations (2026-10-29) : utilisee par player.py pour
     monitorer stream6 (K53SC .37) en plus de stream12 (DELL .30).
+
+    Lot 2026.12.27-A : timeout PARAMETRABLE (10 s par defaut — le journal
+    du player demande 30 s : juste apres un redemarrage de service, la
+    machine cible est chargee (mpv, ALSA, DB) et une poignee de main SSH
+    pouvait depasser les 10 s, ce qui affichait « Timeout SSH (10s) »
+    dans le journal du player). ConnectTimeout=8 : un hote injoignable
+    echoue vite avec le message de ssh, distinguable du timeout global.
     """
     from config import _SUBPROCESS_CREATIONFLAGS
     try:
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+               "-o", f"ConnectTimeout={min(8, timeout)}",
                f"{user}@{host}", commande]
         result = sp.run(cmd, capture_output=True, text=True,
                         encoding='utf-8', errors='replace',
-                        timeout=10, creationflags=_SUBPROCESS_CREATIONFLAGS)
+                        timeout=timeout, creationflags=_SUBPROCESS_CREATIONFLAGS)
         return result.returncode, (result.stdout or "").strip(), (result.stderr or "").strip()
     except sp.TimeoutExpired:
-        return -1, "", "Timeout SSH (10s)"
+        return -1, "", (f"Timeout SSH ({timeout}s) — {user}@{host} ne repond pas "
+                        "assez vite (machine chargee ?)")
     except Exception as e:
         return -1, "", str(e)
 
