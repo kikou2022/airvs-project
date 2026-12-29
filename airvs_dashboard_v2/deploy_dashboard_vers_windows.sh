@@ -1,6 +1,17 @@
 #!/bin/bash
 # ════════════════════════════════════════════════════════════════════════════════
 # Déploiement du Dashboard AIRVS vers Windows (port 5000)
+# Version : 2026.12.29-C — monitoring fidèle .39 (lot 2026.12.29-C) :
+#   • l'ASSIGNMENT monitoring (.39) est AFFICHÉ en fin de déploiement
+#     (lecture seule — c'est un fichier d'ÉTAT runtime, modifiable par le
+#     sélecteur « Monitoring par » du panneau ; le déploiement ne l'écrase
+#     JAMAIS : l'incident du 29/12 venait d'une dérive invisible de ce
+#     fichier — stream6 affiché sur DELL .30 alors qu'il tourne sur .37) ;
+#   • cache-busters vérifiés pour les modules monitoring (monitoring-antenne,
+#     pont-player, navigation) ;
+#   • nettoyage des fichiers inertes de l'ancienne page « lecteur V3 »
+#     (templates/player_v3.html, player_v3_config.json) ;
+#   • DEST_DIR surchargeable via DEST_DIR_DEPLOY (tests / autre montage).
 # Version : 2026.11.27-A — alignement 21.7 P2 (blueprints/metadonnees.py + metadonnees.js)
 # ════════════════════════════════════════════════════════════════════════════════
 # Workflow :
@@ -51,7 +62,8 @@ set -u
 # ─── Configuration ───────────────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="${SCRIPT_DIR}/"
-DEST_DIR="/mnt/win_dashboard_v2/"
+# Surchargeable pour les tests ou un autre montage (lot 2026.12.29-C)
+DEST_DIR="${DEST_DIR_DEPLOY:-/mnt/win_dashboard_v2/}"
 
 # Nombre de backups à conserver (les plus anciens sont supprimés)
 MAX_BACKUPS=3
@@ -227,6 +239,11 @@ if [ -f "${DEST_DIR}app.py" ]; then
                 cp "${DEST_DIR}${f}" "$BACKUP_DIR/$f" 2>/dev/null
             fi
         done
+        # Lot 2026.12.29-C : l'assignment monitoring est un état runtime —
+        # jamais déployé mais TOUJOURS sauvegardé avant manipulation de .39
+        if [ -f "${DEST_DIR}monitoring_assignment.json" ]; then
+            cp "${DEST_DIR}monitoring_assignment.json" "$BACKUP_DIR/monitoring_assignment.json" 2>/dev/null
+        fi
         # Sauvegarder templates et static
         [ -d "${DEST_DIR}templates/" ] && cp -r "${DEST_DIR}templates/" "$BACKUP_DIR/templates/" 2>/dev/null
         [ -d "${DEST_DIR}static/" ]    && cp -r "${DEST_DIR}static/"    "$BACKUP_DIR/static/" 2>/dev/null
@@ -400,6 +417,18 @@ else
 fi
 echo ""
 
+# 6d. Lot 2026.12.29-C : fichiers inertes de l'ancienne page « lecteur V3 »
+#     (lot 2026.12.29-B non retenu — remplacé par l'onglet « Monitoring
+#     antenne » de 1er niveau ; blueprints/player_v3.py est déjà nettoyé
+#     par 6a, il reste les deux fichiers hors listes)
+for fichier_obsolete in "templates/player_v3.html" "player_v3_config.json"; do
+    if [ -f "${DEST_DIR}${fichier_obsolete}" ]; then
+        rm -f "${DEST_DIR}${fichier_obsolete}"
+        warn "Supprimé" "${fichier_obsolete} (ancien lecteur V3, inerte)"
+        CLEANED=$((CLEANED + 1))
+    fi
+done
+
 # ══════════════════════════════════════════════════════════════════════════════
 # ÉTAPE 7 : Vérification MD5 post-copie
 # ══════════════════════════════════════════════════════════════════════════════
@@ -484,6 +513,10 @@ if [ -f "$DEPLOYED_HTML" ]; then
     check_cache_buster "metadonnees.js" 1
     check_cache_buster "piges-podcasts.js" 2
     check_cache_buster "sequences.js" 1
+    # Lot 2026.12.29-C : modules du panneau Monitoring antenne
+    check_cache_buster "monitoring-antenne.js" 1
+    check_cache_buster "pont-player.js" 5
+    check_cache_buster "navigation.js" 6
 else
     warn "templates/index.html" "non trouvé côté Windows"
 fi
@@ -531,6 +564,43 @@ PYEOF
 fi
 
 # ══════════════════════════════════════════════════════════════════════════════
+# ÉTAPE 10 (lot 2026.12.29-C) : assignment monitoring — LECTURE SEULE
+# Ce fichier est un ÉTAT runtime de .39 (modifiable par le sélecteur
+# « Monitoring par ») : le déploiement ne l'écrase JAMAIS — il l'AFFICHE
+# pour qu'une dérive (ex. stream6 resté sur dell alors qu'il tourne sur
+# k53sc) ne passe plus inaperçue.
+# ══════════════════════════════════════════════════════════════════════════════
+ASSIGN_DST="${DEST_DIR}monitoring_assignment.json"
+ASSIGN_SRC="${SOURCE_DIR}monitoring_assignment.json"
+if [ -f "$ASSIGN_DST" ] || [ -f "$ASSIGN_SRC" ]; then
+    echo "── Assignment monitoring (LECTURE SEULE — jamais écrasé) ──"
+    python3 << PYEOF
+import json
+
+def lit(p, etiquette):
+    try:
+        with open(p, encoding="utf-8") as f:
+            contenu = json.load(f)
+        print(f"   {etiquette} : " + " · ".join(f"{k} → {v}" for k, v in sorted(contenu.items())))
+        return contenu
+    except Exception as e:
+        print(f"   ⚠  {etiquette} : illisible ({e})")
+        return None
+
+dst = lit("$ASSIGN_DST", ".39 (prod)   ")
+src = lit("$ASSIGN_SRC", "repo (source)")
+if dst is not None and src is not None and dst != src:
+    print("   ⚠  DIVERGENCE .39 / repo — l'assignment est un état runtime :")
+    print("      le déploiement ne l'écrase pas. Pour réaligner .39 sur la")
+    print("      réalité : sélecteur « Monitoring par » du panneau Monitoring")
+    print("      antenne (1 clic par station), ou relancer installe_lot_")
+    print("      20261229C.sh qui corrige le fichier .39 (avec sauvegarde).")
+elif dst is not None:
+    print("   ✅ .39 et la repo sont alignés")
+PYEOF
+    echo ""
+fi
+
 # RÉSUMÉ
 # ══════════════════════════════════════════════════════════════════════════════
 echo "${BOLD}═══════════════════════════════════════════════════════════════${NC}"
@@ -551,7 +621,10 @@ echo ""
 echo "${BOLD}📋 Actions suivantes sur Windows (192.168.1.39) :${NC}"
 echo "   ${CYAN}1.${NC} Vérifier que C:\airvs_dashboard_v2\.env existe"
 echo "   ${CYAN}2.${NC} Relancer : python app.py"
-echo "   ${CYAN}3.${NC} Vérifier : http://192.168.1.39:5000"
+echo "   ${CYAN}3.${NC} Vérifier : http://192.168.1.39:5000 — onglet « 📡 Monitoring"
+echo "      antenne » dans la section ANTENNE de la sidebar (2 cartes station ×"
+echo "      machine) ; l'ancienne carte « Monitoring & Player » de Maintenance"
+echo "      n'existe plus (remplacée par cet onglet)."
 echo "   ${CYAN}4.${NC} ${BOLD}Recharger avec Ctrl+Shift+R${NC} (cache navigateur)"
 echo ""
 echo "${BOLD}📦 Fichiers grille éditoriale (hotfix sept. 2026) :${NC}"
