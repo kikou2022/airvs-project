@@ -1,0 +1,7 @@
+9433f9a2c81dd4a6a2d9b4799769dca8  CR_COURANT.md
+f9a98d5d44400892811c11dc57259fd0  LISEZMOI.md
+8ad67eb69451f922bf8b1f05f6d57e98  generateur_grille_sequences.py
+0784b6a535d5dcce19a73a970d401804  git_commits/0001-feat-sequences-horloge-24h-theme-noir-garde-generateur.patch
+a4ff2a6623aa7b3dc64d16d2c6e1f55b  git_commits/0002-docs-cr-remplace-lot-2026.12.25-B-protocole-lisezmoi-verifies.patch
+d0815790144e2d724cf1fbddc4505367  grille_sequences_exemple_horloge.html
+e5add183024ecbcff28cfd47f97288e8  test_lot_20261225b.py

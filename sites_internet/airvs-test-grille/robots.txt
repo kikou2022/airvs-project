@@ -1,0 +1,5 @@
+# airvs.fr — robots.txt
+User-agent: *
+Allow: /
+Disallow: /send-email.php
+Disallow: /404.html

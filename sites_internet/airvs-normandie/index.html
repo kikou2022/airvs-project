@@ -1,0 +1,423 @@
+<!--Version 1.01 13/03/2025-->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AIRVS NORMANDIE - RADIO CULTURE HUMOUR ET MUSIQUE - Le Direct</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --spotify-green: #1DB954;
+            --spotify-black: #191414;
+            --spotify-gray: #282828;
+            --spotify-light-gray: #535353;
+        }
+        
+        * {
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(to bottom, var(--spotify-black), #121212);
+            color: white;
+            font-family: 'Circular', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+        }
+        
+        .bubble-container {
+            background-color: var(--spotify-gray);
+            border-radius: 30px;
+            transition: all 0.3s ease;
+            overflow: hidden;
+        }
+        
+        .bubble-container:hover {
+            transform: scale(1.03);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+        
+        .radio-player {
+            background-color: var(--spotify-gray);
+            border-radius: 30px;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.3s ease;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        
+        .radio-player iframe {
+            width: 100%;
+            min-height: 150px;
+            border: 0;
+            border-radius: 15px;
+        }
+        
+        .radio-history {
+            background-color: var(--spotify-gray);
+            border-radius: 30px;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 2rem auto 0;
+            transition: all 0.3s ease;
+            width: 100%;
+            max-width: 800px;
+        }
+        
+        .radio-history iframe {
+            width: 100%;
+            min-height: 350px;
+            border: 0;
+            border-radius: 15px;
+        }
+        
+        .play-button {
+            background-color: var(--spotify-green);
+            color: var(--spotify-black);
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: transform 0.2s ease;
+            border: none;
+            cursor: pointer;
+        }
+        
+        .play-button:hover {
+            transform: scale(1.1);
+        }
+        
+        .weather-card {
+            background-color: var(--spotify-gray);
+            border-radius: 20px;
+            overflow: hidden;
+            height: 280px;
+        }
+        
+        .weather-card h3 {
+            background-color: var(--spotify-light-gray);
+            margin: 0;
+            padding: 1rem;
+            text-align: center;
+            font-size: 1.1rem;
+        }
+        
+        .weather-card iframe {
+            width: 100%;
+            height: calc(100% - 60px);
+            border: 0;
+        }
+        
+        .gradient-text {
+            background: linear-gradient(to right, var(--spotify-green), #1ED760);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        
+        .social-icon {
+            color: var(--spotify-green);
+            transition: transform 0.3s ease;
+            display: inline-block;
+        }
+        
+        .social-icon:hover {
+            transform: scale(1.2);
+            color: #1ED760;
+        }
+        
+        /* Logo responsive */
+        .logo-container {
+            width: 100%;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        
+        .logo-container img {
+            width: 100%;
+            height: auto;
+            max-width: 900px;
+            display: block;
+            margin: 0 auto;
+        }
+        
+        /* Navigation responsive */
+        .nav-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 1rem;
+        }
+        
+        .nav-links a {
+            color: var(--spotify-green);
+            text-decoration: none;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+        
+        .nav-links a:hover {
+            background-color: var(--spotify-green);
+            color: white;
+        }
+        
+        /* Grille météo responsive */
+        .weather-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+        
+        /* Media queries pour tablettes */
+        @media (max-width: 1024px) {
+            .weather-grid {
+                grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            }
+        }
+        
+        /* Media queries pour mobile */
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+            
+            .logo-container {
+                margin-bottom: 2rem;
+            }
+            
+            .radio-player {
+                padding: 1.5rem;
+                max-width: 100%;
+            }
+            
+            .radio-history {
+                padding: 1.5rem;
+                max-width: 100%;
+                margin-top: 1.5rem;
+            }
+            
+            .radio-history iframe {
+                min-height: 300px;
+            }
+            
+            .weather-grid {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            
+            .weather-card {
+                height: 250px;
+            }
+            
+            .social-icon {
+                font-size: 2rem;
+                margin: 0 0.5rem;
+            }
+            
+            h2 {
+                font-size: 1.5rem;
+            }
+            
+            .nav-links {
+                flex-direction: column;
+                align-items: center;
+            }
+            
+            .nav-links a {
+                width: 100%;
+                max-width: 200px;
+                text-align: center;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .container {
+                padding: 0.5rem;
+            }
+            
+            .radio-player {
+                padding: 1rem;
+            }
+            
+            .radio-history {
+                padding: 1rem;
+            }
+            
+            .radio-player iframe,
+            .radio-history iframe {
+                min-height: 200px;
+            }
+            
+            .weather-card {
+                height: 220px;
+            }
+            
+            .social-icon {
+                font-size: 1.8rem;
+            }
+            
+            h2 {
+                font-size: 1.3rem;
+            }
+        }
+        
+        /* Amélioration de l'accessibilité */
+        .social-icon:focus,
+        .nav-links a:focus {
+            outline: 2px solid var(--spotify-green);
+            outline-offset: 2px;
+        }
+        
+        /* Animation de chargement */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+        
+        /* Styles pour les sections */
+        .section-spacing {
+            margin-bottom: 3rem;
+        }
+        
+        @media (max-width: 768px) {
+            .section-spacing {
+                margin-bottom: 2rem;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="text-center mb-12 fade-in">
+            <div class="logo-container mb-8">
+                <a href="index.html" aria-label="Logo AIRVS - La Radio en 1 CLIC">
+                    <img src="visuel_site_trimestre.png" 
+                         alt="Logo AIRVS - La Radio en 1 CLIC" 
+                         loading="lazy">
+                </a>
+                </div>
+            <nav class="nav-links" aria-label="Navigation principale">
+            <a href="contact.html" target="_blank" aria-label="Accéder à la page contact" class="text-2xl font-bold">LE CONTACT</a>
+            <a href="podcast.html" target="_blank" aria-label="Accéder aux podcasts" class="text-2xl font-bold">LES PODCASTS</a>
+            </nav>    
+        </header>
+
+        <!-- Radio Streams Section -->
+        <section class="section-spacing fade-in">
+            <h2 class="text-2xl font-bold text-center mb-6 text-white">Le Direct Antenne</h2>
+            <div class="flex justify-center">
+                <div class="w-full max-w-4xl">
+                    <!-- Radio Player -->
+                    <div class="radio-player bubble-container">
+                        <iframe src="https://web.podcast.2026.airvs.fr/public/airvs_normandie/embed?primary_color=ffffff&bg_color=bf4040&text_color=ffffff&rounded=1" frameborder="0" allowtransparency="true" style="width: 100%; min-height: 150px; height: 150px; border: 0;"></iframe>                        
+                    <!-- History -->
+                    <div class="radio-history bubble-container">
+                        <iframe src="https://web.podcast.2026.airvs.fr/public/airvs_normandie/history?theme=dark" frameborder="0" allowtransparency="true" style="width: 100%; height: 300px; border: 0;"></iframe>                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Weather Section -->
+        <section class="section-spacing fade-in">
+            <h2 class="text-2xl font-bold text-center mb-6 text-white">Météo près de chez vous</h2>
+            <div class="weather-grid">
+                <div class="bubble-container weather-card">
+                    <h3>Hauteville sur Mer</h3>
+                    <iframe src="https://meteofrance.com/widget/prevision/502310##082eb7" 
+                            title="Prévisions météo Hauteville sur Mer"
+                            loading="lazy">
+                    </iframe>
+                </div>
+                <div class="bubble-container weather-card">
+                    <h3>Villedieu-les-Poêles</h3>
+                    <iframe src="https://meteofrance.com/widget/prevision/506390##082eb7" 
+                            title="Prévisions météo Villedieu-les-Poêles"
+                            loading="lazy">
+                    </iframe>
+                </div>
+                <div class="bubble-container weather-card">
+                    <h3>La Baleine</h3>
+                    <iframe src="https://meteofrance.com/widget/prevision/500280##082eb7" 
+                            title="Prévisions météo La Baleine"
+                            loading="lazy">
+                    </iframe>
+                </div>
+            </div>
+        </section>
+       
+        <!-- Social Media Section -->
+        <section class="text-center mt-12 fade-in">
+            <h2 class="text-2xl font-bold mb-6">Suivez-nous</h2>
+            <div class="flex justify-center space-x-8">
+                <a href="https://www.facebook.com/profile.php?id=100069728289327" 
+                   target="_blank" 
+                   rel="noopener noreferrer"
+                   class="social-icon text-4xl"
+                   aria-label="Suivez AIRVS sur Facebook">
+                    <i class="fab fa-facebook" aria-hidden="true"></i>
+                </a>
+                <a href="https://www.instagram.com/airvs2024/" 
+                   target="_blank" 
+                   rel="noopener noreferrer"
+                   class="social-icon text-4xl"
+                   aria-label="Suivez AIRVS sur Instagram">
+                    <i class="fab fa-instagram" aria-hidden="true"></i>
+                </a>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="text-center py-8 fade-in">
+            <nav class="nav-links">
+                <a href="contact.html" target="_blank" aria-label="Accéder à la page contact" class="text-2xl font-bold">LE CONTACT</a>
+                <a href="podcast.html" target="_blank" aria-label="Accéder aux podcasts" class="text-2xl font-bold">LES PODCASTS</a>
+            </nav>
+            <p class="text-gray-400 mb-4">© 2026 AIRVS - Tous droits réservés</p>
+
+        </footer>
+    </div>
+
+    <!-- Script pour améliorer les performances -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Animation au scroll
+            const observerOptions = {
+                threshold: 0.1,
+                rootMargin: '0px 0px -50px 0px'
+            };
+            
+            const observer = new IntersectionObserver(function(entries) {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('fade-in');
+                    }
+                });
+            }, observerOptions);
+            
+            // Observer les sections
+            document.querySelectorAll('section').forEach(section => {
+                observer.observe(section);
+            });
+        });
+    </script>
+</body>
+</html>

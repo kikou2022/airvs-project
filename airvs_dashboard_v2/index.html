@@ -4079,6 +4079,13 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+                    <!-- FEAT « copie de créneau » : ouvre le même modal en mode
+                         création pré-rempli du bloc courant (dbId vidé, jours
+                         actifs) pour le copier à un autre créneau/jour en
+                         modifiant les horaires. -->
+                    <button type="button" class="btn btn-outline-success" id="btnDupliquerBloc" style="display:none;" onclick="dupliquerBlocDepuisModal()">
+                        <i class="bi bi-files"></i> Dupliquer
+                    </button>
                     <button type="button" class="btn btn-danger me-auto" id="btnSupprimerBloc" style="display:none;" onclick="supprimerBloc()">
                         <i class="bi bi-trash"></i> Supprimer
                     </button>

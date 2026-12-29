@@ -4,6 +4,7 @@
  * Gestion de la grille de programmation hebdomadaire :
  *   - Chargement / rendu de la grille
  *   - CRUD blocs (création, édition, suppression)
+ *   - Duplication d'un bloc vers un autre créneau/jour (horaires modifiables)
  *   - Export JSON / Import / Validation / Publication
  *   - Versions (création, activation)
  *   - Copie d'un jour vers un autre
@@ -11,6 +12,7 @@
  *
  * Exposé global (window.*) :
  *   chargerGrille, ouvrirModalBloc, sauvegarderBloc, supprimerBloc,
+ *   dupliquerBloc, dupliquerBlocDepuisModal,
  *   exporterGrille, telechargerExport, validerGrille,
  *   ouvrirModalCopierJour, copierJour,
  *   ouvrirModalVersions, creerVersion, activerVersion,
@@ -255,6 +257,7 @@
 
         $('modalBlocTitle').textContent = isEdit ? 'Modifier le bloc' : 'Nouveau bloc';
         $('btnSupprimerBloc').style.display = isEdit ? 'inline-block' : 'none';
+        $('btnDupliquerBloc').style.display = isEdit ? 'inline-block' : 'none';
 
         const jourBoxes = document.querySelectorAll('#jourCheckboxes input');
         const presetsBtns = document.querySelectorAll('#jourPresets button');
@@ -406,6 +409,83 @@
         } catch (e) {
             showToast('Erreur: ' + e.message, 'error');
         }
+    };
+
+    // ── Dupliquer un bloc (FEAT « copie de créneau ») ──
+    // Cas d'usage : copier un bloc A à un AUTRE MOMENT de la journée (ou
+    // vers un autre jour) en modifiant les horaires avant sauvegarde.
+    // Principe : réutilise le modal bloc en mode CRÉATION (dbId vide →
+    // POST /api/grille_editoriale/bloc) mais pré-rempli avec toutes les
+    // données du bloc source. Les cases jours restent ACTIVES (contrairement
+    // au mode édition) : on peut cocher plusieurs jours pour créer autant
+    // de copies d'un coup ; le contrôle de chevauchement serveur protège
+    // chaque jour indépendamment (si un jour chevauche, les autres sont
+    // créés et l'erreur est remontée dans le toast).
+    // Limite connue : les sous-blocs du bloc source ne sont pas copiés
+    // (la route de création n'accepte pas les sous-blocs — cohérent avec
+    // le reste de l'UI, qui ne permet pas non plus d'en créer).
+    window.dupliquerBlocDepuisModal = function() {
+        const dbId = $('blocDbId').value;
+        if (!dbId) return;
+        dupliquerBloc('bloc-' + dbId);
+    };
+
+    window.dupliquerBloc = function(blocId) {
+        if (!grilleData) { showToast('Grille non chargée', 'error'); return; }
+
+        // Retrouver le bloc source dans la grille affichée (même recherche
+        // que ouvrirModalBloc, jours 1..7)
+        let bloc = null, blocJourNum = null;
+        for (const [num, cle] of Object.entries(JOURS_MAP)) {
+            const dayBlocks = grilleData.schedule[cle]?.blocks || [];
+            bloc = dayBlocks.find(b => b.id === blocId);
+            if (bloc) { blocJourNum = parseInt(num); break; }
+        }
+        if (!bloc) { showToast('Bloc introuvable', 'warning'); return; }
+
+        const modal = bootstrap.Modal.getOrCreateInstance($('modalBloc'));
+
+        // Mode copie : pas de dbId (→ création à la sauvegarde), pas de
+        // bouton Supprimer ni Dupliquer (le second appui n'a pas de sens
+        // sans db_id), jour(s) actifs
+        $('modalBlocTitle').textContent = 'Dupliquer le bloc';
+        $('btnSupprimerBloc').style.display = 'none';
+        $('btnDupliquerBloc').style.display = 'none';
+
+        $('formBloc').reset();
+        $('blocDbId').value = '';
+
+        // Pré-remplissage identique au mode édition
+        $('blocTitre').value = bloc.title;
+        $('blocDebut').value = bloc.start;
+        $('blocFin').value = bloc.end;
+        $('blocAnimateur').value = bloc.host || '';
+        $('blocDescription').value = bloc.description || '';
+        selectColor(null, bloc.color);
+
+        const typeVal = bloc.type;
+        const select = $('blocType');
+        if ([...select.options].some(o => o.value === typeVal)) {
+            select.value = typeVal;
+            $('blocTypeLibre').style.display = 'none';
+        } else if (typeVal) {
+            select.value = 'libre';
+            $('blocTypeLibre').value = typeVal;
+            $('blocTypeLibre').style.display = 'block';
+        } else {
+            select.value = 'focus';
+            $('blocTypeLibre').style.display = 'none';
+        }
+
+        // Jours ACTIFS (différence clé avec le mode édition) : le jour
+        // source est pré-coché, on peut le changer ou en cocher plusieurs
+        const jourBoxes = document.querySelectorAll('#jourCheckboxes input');
+        const presetsBtns = document.querySelectorAll('#jourPresets button');
+        setJoursSelectionnes([blocJourNum]);
+        jourBoxes.forEach(cb => cb.disabled = false);
+        presetsBtns.forEach(b => b.disabled = false);
+
+        modal.show();
     };
 
     // ── Export ──

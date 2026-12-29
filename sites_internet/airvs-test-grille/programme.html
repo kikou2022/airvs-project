@@ -1,0 +1,1234 @@
+<!--Version 2.00 29/12/2026 - Grille des programmes AIRVS
+    Corrections v2 : badge EN DIRECT mobile limité au jour réel ;
+    échappement HTML des données grille.json ; notice grille vide ;
+    méta timeRange de secours aligné (06:00-01:00) ; favicon + Open Graph.-->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AIRVS - RADIO CULTURE HUMOUR ET MUSIQUE - La Grille des Programmes</title>
+    <meta name="description" content="Découvrez la grille des programmes d'AIRVS : émissions, focus musicaux et rendez-vous quotidiens de 6h à 1h du matin.">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <meta name="theme-color" content="#191414">
+    <meta property="og:title" content="AIRVS - La Grille des Programmes">
+    <meta property="og:description" content="Émissions, focus musicaux et rendez-vous quotidiens de la radio AIRVS, de 6h à 1h du matin.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="visuel_site_trimestre.png">
+    <meta property="og:locale" content="fr_FR">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --spotify-green: #1DB954;
+            --spotify-black: #191414;
+            --spotify-gray: #282828;
+            --spotify-light-gray: #535353;
+            --hour-height: 60px;
+            --grid-start: 6;
+            --grid-end: 25;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(to bottom, var(--spotify-black), #121212);
+            color: white;
+            font-family: 'Circular', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+        }
+
+        .bubble-container {
+            background-color: var(--spotify-gray);
+            border-radius: 30px;
+            transition: all 0.3s ease;
+            overflow: hidden;
+        }
+
+        .bubble-container:hover {
+            transform: scale(1.03);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+
+        .gradient-text {
+            background: linear-gradient(to right, var(--spotify-green), #1ED760);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .social-icon {
+            color: var(--spotify-green);
+            transition: transform 0.3s ease;
+            display: inline-block;
+        }
+
+        .social-icon:hover {
+            transform: scale(1.2);
+            color: #1ED760;
+        }
+
+        .logo-container {
+            width: 100%;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .logo-container img {
+            width: 100%;
+            height: auto;
+            max-width: 900px;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .nav-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 1rem;
+        }
+
+        .nav-links a {
+            color: var(--spotify-green);
+            text-decoration: none;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .nav-links a:hover {
+            background-color: var(--spotify-green);
+            color: white;
+        }
+
+        .nav-links a.active {
+            background-color: var(--spotify-green);
+            color: var(--spotify-black);
+            font-weight: bold;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+
+        /* ========== GRILLE HEBDOMADAIRE (Desktop) ========== */
+        .schedule-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        .schedule-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .schedule-header h2 {
+            font-size: 1.8rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .schedule-header p {
+            color: var(--spotify-light-gray);
+            font-size: 0.95rem;
+        }
+
+        .schedule-grid-wrapper {
+            position: relative;
+            overflow-x: auto;
+            border-radius: 20px;
+            background: var(--spotify-gray);
+            padding: 1rem;
+        }
+
+        .schedule-grid {
+            display: grid;
+            grid-template-columns: 56px repeat(7, 1fr);
+            min-width: 700px;
+            position: relative;
+        }
+
+        /* En-tête des jours */
+        .grid-day-header {
+            text-align: center;
+            font-weight: bold;
+            font-size: 0.85rem;
+            padding: 0.5rem 0.25rem;
+            color: #ccc;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 2px solid rgba(255,255,255,0.1);
+        }
+
+        .grid-day-header.today {
+            color: var(--spotify-green);
+            border-bottom-color: var(--spotify-green);
+        }
+
+        .grid-corner {
+            border-bottom: 2px solid rgba(255,255,255,0.1);
+        }
+
+        /* Colonne des heures */
+        .time-column {
+            position: relative;
+        }
+
+        .time-label {
+            height: var(--hour-height);
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            font-size: 0.75rem;
+            color: #999;
+            padding-top: 0;
+            transform: translateY(-8px);
+            user-select: none;
+        }
+
+        /* Lignes horaires de fond */
+        .grid-body {
+            position: relative;
+            display: contents;
+        }
+
+        .grid-lines-overlay {
+            position: absolute;
+            top: 0;
+            left: 56px;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .grid-hour-line {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: rgba(255,255,255,0.06);
+        }
+
+        /* Colonnes jour (conteneur des blocs) */
+        .day-column {
+            position: relative;
+            border-left: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .day-column:first-child {
+            border-left: none;
+        }
+
+        /* Blocs de programme */
+        .program-block {
+            position: absolute;
+            left: 3px;
+            right: 3px;
+            border-radius: 8px;
+            padding: 8px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            z-index: 1;
+            border-left: 4px solid;
+        }
+
+        .program-block:hover {
+            z-index: 10;
+            transform: scale(1.03);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+        }
+
+        .program-block .block-title {
+            font-weight: bold;
+            font-size: 0.8rem;
+            line-height: 1.2;
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .program-block .block-time {
+            font-size: 0.7rem;
+            opacity: 0.8;
+        }
+
+        .program-block .block-desc {
+            font-size: 0.68rem;
+            opacity: 0;
+            max-height: 0;
+            overflow: hidden;
+            transition: all 0.3s ease;
+            line-height: 1.3;
+            margin-top: 4px;
+        }
+
+        .program-block:hover .block-desc {
+            opacity: 0.9;
+            max-height: 200px;
+        }
+
+        /* Badge EN DIRECT */
+        .badge-live {
+            display: inline-block;
+            background: #E74C3C;
+            color: white;
+            font-size: 0.6rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            animation: pulse-live 2s ease-in-out infinite;
+            margin-bottom: 4px;
+        }
+
+        @keyframes pulse-live {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        /* Indicateur de l'heure actuelle */
+        .now-indicator {
+            position: absolute;
+            left: 56px;
+            right: 0;
+            height: 2px;
+            background: #E74C3C;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .now-indicator::before {
+            content: '';
+            position: absolute;
+            left: -5px;
+            top: -4px;
+            width: 10px;
+            height: 10px;
+            background: #E74C3C;
+            border-radius: 50%;
+        }
+
+        .now-indicator::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: -8px;
+            height: 10px;
+            background: linear-gradient(to bottom, rgba(231,76,60,0.15), transparent);
+        }
+
+        /* ========== TIMELINE MOBILE ========== */
+        .mobile-schedule {
+            display: none;
+        }
+
+        .day-tabs {
+            display: flex;
+            gap: 0.5rem;
+            overflow-x: auto;
+            padding: 0.5rem 0;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+
+        .day-tabs::-webkit-scrollbar {
+            display: none;
+        }
+
+        .day-tab {
+            flex-shrink: 0;
+            padding: 0.6rem 1.2rem;
+            border-radius: 20px;
+            background: var(--spotify-gray);
+            color: #ccc;
+            font-size: 0.85rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: 2px solid transparent;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            user-select: none;
+        }
+
+        .day-tab:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .day-tab.active {
+            background: var(--spotify-green);
+            color: var(--spotify-black);
+            border-color: var(--spotify-green);
+        }
+
+        .day-tab.today-tab {
+            border-color: var(--spotify-green);
+        }
+
+        .day-tab.today-tab.active {
+            background: var(--spotify-green);
+            color: var(--spotify-black);
+        }
+
+        .timeline-container {
+            margin-top: 1.5rem;
+        }
+
+        .timeline-block {
+            background: var(--spotify-gray);
+            border-radius: 16px;
+            padding: 1.2rem;
+            margin-bottom: 1rem;
+            border-left: 5px solid;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .timeline-block:hover {
+            transform: translateX(4px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .timeline-block .tl-time {
+            font-size: 0.8rem;
+            color: var(--spotify-light-gray);
+            margin-bottom: 0.3rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .timeline-block .tl-time i {
+            font-size: 0.75rem;
+        }
+
+        .timeline-block .tl-title {
+            font-size: 1.1rem;
+            font-weight: bold;
+            margin-bottom: 0.4rem;
+        }
+
+        .timeline-block .tl-desc {
+            font-size: 0.85rem;
+            color: #bbb;
+            line-height: 1.5;
+        }
+
+        .timeline-block .tl-badge-live {
+            position: absolute;
+            top: 0.8rem;
+            right: 0.8rem;
+            background: #E74C3C;
+            color: white;
+            font-size: 0.6rem;
+            font-weight: bold;
+            padding: 3px 8px;
+            border-radius: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            animation: pulse-live 2s ease-in-out infinite;
+        }
+
+        .timeline-block.is-past {
+            opacity: 0.5;
+        }
+
+        /* Notice grille vide (en cours de construction) */
+        .grille-vide-notice {
+            margin-top: 1rem;
+            padding: 0.8rem 1.2rem;
+            border-radius: 12px;
+            background: rgba(243,156,18,0.12);
+            border: 1px solid rgba(243,156,18,0.35);
+            color: #f5c67b;
+            font-size: 0.9rem;
+        }
+
+        /* ========== LÉGENDE ========== */
+        .legend-section {
+            max-width: 1200px;
+            margin: 2.5rem auto 0;
+            padding: 0 1rem;
+        }
+
+        .legend-title {
+            text-align: center;
+            font-size: 1rem;
+            color: #999;
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .legend-grid {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.8rem;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.8rem;
+            color: #ccc;
+        }
+
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            flex-shrink: 0;
+        }
+
+        /* ========== MEDIA QUERIES ========== */
+        @media (max-width: 1024px) {
+            :root {
+                --hour-height: 50px;
+            }
+            .schedule-grid {
+                min-width: 600px;
+            }
+            .program-block .block-title {
+                font-size: 0.72rem;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            .logo-container {
+                margin-bottom: 2rem;
+            }
+
+            .nav-links {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .nav-links a {
+                width: 100%;
+                max-width: 200px;
+                text-align: center;
+            }
+
+            /* Basculer en mode timeline mobile */
+            .desktop-schedule {
+                display: none !important;
+            }
+
+            .mobile-schedule {
+                display: block;
+            }
+
+            h2 {
+                font-size: 1.5rem;
+            }
+
+            .social-icon {
+                font-size: 2rem;
+                margin: 0 0.5rem;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                padding: 0.5rem;
+            }
+
+            h2 {
+                font-size: 1.3rem;
+            }
+
+            .social-icon {
+                font-size: 1.8rem;
+            }
+
+            .day-tab {
+                padding: 0.5rem 1rem;
+                font-size: 0.75rem;
+            }
+
+            .timeline-block {
+                padding: 1rem;
+            }
+
+            .timeline-block .tl-title {
+                font-size: 1rem;
+            }
+        }
+
+        /* Accessibilité */
+        .social-icon:focus,
+        .nav-links a:focus {
+            outline: 2px solid var(--spotify-green);
+            outline-offset: 2px;
+        }
+
+        .section-spacing {
+            margin-bottom: 3rem;
+        }
+
+        @media (max-width: 768px) {
+            .section-spacing {
+                margin-bottom: 2rem;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="text-center mb-12 fade-in">
+            <div class="logo-container mb-8">
+                <a href="index.html" aria-label="Logo AIRVS - La Radio en 1 CLIC">
+                    <img src="visuel_site_trimestre.png"
+                         alt="Logo AIRVS - La Radio en 1 CLIC"
+                         loading="lazy">
+                </a>
+            </div>
+            <nav class="nav-links" aria-label="Navigation principale">
+                <a href="index.html" aria-label="Accéder au direct" class="text-2xl font-bold">LE DIRECT</a>
+                <a href="podcast.html" aria-label="Accéder aux podcasts" class="text-2xl font-bold">LES PODCASTS</a>
+                <a href="programme.html" aria-label="Accéder à la grille des programmes" class="text-2xl font-bold active">LA GRILLE</a>
+                <a href="contact.html" aria-label="Accéder à la page contact" class="text-2xl font-bold">LE CONTACT</a>
+            </nav>
+        </header>
+
+        <!-- ===================== VUE BUREAU : GRILLE HEBDOMADAIRE ===================== -->
+        <section class="section-spacing fade-in desktop-schedule">
+            <div class="schedule-container">
+                <div class="schedule-header">
+                    <h2 class="gradient-text">La Grille des Programmes</h2>
+                    <p id="grilleSubtitle">SEMAINE</p>
+                </div>
+                <div class="schedule-grid-wrapper">
+                    <div class="schedule-grid" id="scheduleGrid">
+                        <!-- Rendu dynamique par JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================== VUE MOBILE : TIMELINE QUOTIDIENNE ===================== -->
+        <section class="section-spacing fade-in mobile-schedule">
+            <div class="schedule-container">
+                <div class="schedule-header">
+                    <h2 class="gradient-text">La Grille des Programmes</h2>
+                    <p id="grilleSubtitleMobile">SEMAINE</p>
+                </div>
+                <div class="day-tabs" id="dayTabs" role="tablist">
+                    <!-- Onglets jours rendus par JS -->
+                </div>
+                <div class="timeline-container" id="dayTimeline" role="tabpanel">
+                    <!-- Blocs du jour rendus par JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- Légende -->
+        <section class="legend-section fade-in" id="legendSection">
+            <div class="legend-title">Les th&egrave;mes de la semaine</div>
+            <div class="legend-grid" id="legendGrid">
+                <!-- Rendu dynamique par JS -->
+            </div>
+        </section>
+
+        <!-- Social Media Section -->
+        <section class="text-center mt-12 fade-in">
+            <h2 class="text-2xl font-bold mb-6">Suivez-nous</h2>
+            <div class="flex justify-center space-x-8">
+                <a href="https://www.facebook.com/profile.php?id=100069728289327"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="social-icon text-4xl"
+                   aria-label="Suivez AIRVS sur Facebook">
+                    <i class="fab fa-facebook" aria-hidden="true"></i>
+                </a>
+                <a href="https://www.instagram.com/airvs2024/"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="social-icon text-4xl"
+                   aria-label="Suivez AIRVS sur Instagram">
+                    <i class="fab fa-instagram" aria-hidden="true"></i>
+                </a>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="text-center py-8 fade-in">
+            <nav class="nav-links">
+                <a href="index.html" aria-label="Accéder au direct" class="text-2xl font-bold">LE DIRECT</a>
+                <a href="podcast.html" aria-label="Accéder aux podcasts" class="text-2xl font-bold">LES PODCASTS</a>
+                <a href="programme.html" aria-label="Accéder à la grille des programmes" class="text-2xl font-bold active">LA GRILLE</a>
+                <a href="contact.html" aria-label="Accéder à la page contact" class="text-2xl font-bold">LE CONTACT</a>
+            </nav>
+            <p class="text-gray-400 mb-4">&copy; 2026 AIRVS - Tous droits r&eacute;serv&eacute;s</p>
+        </footer>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        /* ==========================================================================
+           STRUCTURE DE DONNÉES — GRILLE DES PROGRAMMES
+           Format compatible avec un export JSON depuis le dashboard de programmation.
+           Remplacer ce objet par un fetch('grille.json') pour dynamiser.
+           ========================================================================== */
+        /* programmeData est initialisé vide puis chargé dynamiquement */
+        let programmeData = null;
+
+        /* Données de secours si grille.json indisponible */
+        const programmeDataFallback = {
+            meta: {
+                version: "1.0",
+                station: "AIRVS",
+                label: "Rentrée Septembre 2026",
+                updated: "2026-07-02",
+                timeRange: { start: "06:00", end: "01:00" }
+            },
+            schedule: {
+                lundi: {
+                    label: "Lundi",
+                    blocks: [
+                        {
+                            id: "lun-franco",
+                            title: "Focus Chanson Francophone",
+                            start: "06:00",
+                            end: "23:00",
+                            color: "#1DB954",
+                            type: "focus",
+                            description: "Une journée entière dédiée à la chanson francophone, des classiques aux découvertes actuelles."
+                        }
+                    ]
+                },
+                mardi: {
+                    label: "Mardi",
+                    blocks: [
+                        {
+                            id: "mar-outre-manche",
+                            title: "Focus Outre-Manche",
+                            start: "06:00",
+                            end: "23:00",
+                            color: "#E8405E",
+                            type: "focus",
+                            description: "Traversée de la Manche musical : rock, pop, indie et electronic britanniques."
+                        }
+                    ]
+                },
+                mercredi: {
+                    label: "Mercredi",
+                    blocks: [
+                        {
+                            id: "mer-mary",
+                            title: "Le Mercredi c'est Mary",
+                            start: "06:00",
+                            end: "20:00",
+                            color: "#A855F7",
+                            type: "emission",
+                            description: "L'émission phare du mercredi : 14 heures de programmation musicale encadrée par Mary, entre découvertes, coups de cœur et rendez-vous réguliers."
+                        },
+                        {
+                            id: "mer-baleine",
+                            title: "Un Soir à la Baleine",
+                            start: "20:00",
+                            end: "22:00",
+                            color: "#3B82F6",
+                            type: "emission",
+                            description: "Émission thématique du soir : plongée immersive dans un univers musical, un genre, un artiste ou une époque."
+                        }
+                    ]
+                },
+                jeudi: {
+                    label: "Jeudi",
+                    blocks: [
+                        {
+                            id: "jeu-outre-atlantique",
+                            title: "Focus Outre-Atlantique",
+                            start: "06:00",
+                            end: "23:00",
+                            color: "#0EA5E9",
+                            type: "focus",
+                            description: "De l'est à l'ouest du continent américain : blues, jazz, soul, hip-hop, country et au-delà."
+                        }
+                    ]
+                },
+                vendredi: {
+                    label: "Vendredi",
+                    blocks: [
+                        {
+                            id: "ven-europe",
+                            title: "Focus Europe",
+                            start: "06:00",
+                            end: "23:00",
+                            color: "#F59E0B",
+                            type: "focus",
+                            description: "Tour d'Europe des sonorités : électro, world, pop indie et musiques traditionnelles réinventées."
+                        }
+                    ]
+                },
+                samedi: {
+                    label: "Samedi",
+                    blocks: [
+                        {
+                            id: "sam-metal",
+                            title: "Focus Metal Rock",
+                            start: "06:00",
+                            end: "16:00",
+                            color: "#EF4444",
+                            type: "focus",
+                            description: "Dix heures de puissance : metal, hard rock, punk et stoner pour bien commencer le weekend."
+                        },
+                        {
+                            id: "sam-funk",
+                            title: "Focus Funk Rap Groove",
+                            start: "16:00",
+                            end: "23:00",
+                            color: "#EC4899",
+                            type: "focus",
+                            description: "L'après-midi et la soirée passent à la vitesse supérieure : funk, rap, groove et beats."
+                        }
+                    ]
+                },
+                dimanche: {
+                    label: "Dimanche",
+                    blocks: [
+                        {
+                            id: "dim-jazz",
+                            title: "Focus Jazz Classique",
+                            start: "06:00",
+                            end: "15:00",
+                            color: "#06B6D4",
+                            type: "focus",
+                            description: "Neuf heures de jazz classique : du swing au bebop, de Coltrane à Ella Fitzgerald, l'essentiel du jazz."
+                        },
+                        {
+                            id: "dim-films",
+                            title: "Focus Musique de Films",
+                            start: "15:00",
+                            end: "20:00",
+                            color: "#8B5CF6",
+                            type: "focus",
+                            description: "BO originales, compositeurs emblématiques et musiques qui ont fait le cinéma."
+                        }
+                    ]
+                }
+            }
+        };
+
+        /* Indicateur de source de données (affiché dans le footer) */
+        let grilleDataSource = 'inconnue';
+
+        /* Charger grille.json dynamiquement avec double mécanisme :
+           1) fetch() moderne — fonctionne via HTTP
+           2) XMLHttpRequest en fallback — fonctionne souvent via file:// */
+        async function chargerProgrammeData() {
+            /* --- Tentative 1 : fetch() --- */
+            try {
+                const r = await fetch('./grille.json?t=' + Date.now());
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                const data = await r.json();
+                if (data && data.schedule) {
+                    programmeData = data;
+                    grilleDataSource = 'grille.json';
+                    console.log('Grille chargée depuis grille.json (v ' + (data.meta?.version || '?') + ')');
+                    return;
+                }
+            } catch (e) {
+                console.warn('fetch() grille.json échoué :', e.message, '— tentative XHR…');
+            }
+
+            /* --- Tentative 2 : XMLHttpRequest (meilleur compatibilité file://) --- */
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', './grille.json?t=' + Date.now(), false); // synchrone pour file://
+                xhr.send();
+                if (xhr.status === 200 || xhr.status === 0) { // status 0 = file:// success
+                    const data = JSON.parse(xhr.responseText);
+                    if (data && data.schedule) {
+                        programmeData = data;
+                        grilleDataSource = 'grille.json (XHR)';
+                        console.log('Grille chargée depuis grille.json via XHR (v ' + (data.meta?.version || '?') + ')');
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.warn('XHR grille.json échoué :', e.message);
+            }
+
+            /* --- Fallback : données en dur --- */
+            programmeData = programmeDataFallback;
+            grilleDataSource = 'données intégrées (secours)';
+            console.warn('grille.json introuvable — les données affichées sont les données de secours intégrées au fichier HTML.');
+        }
+
+        /* Affiche un indicateur de source de données dans le footer */
+        function afficherIndicateurSource() {
+            const footer = document.querySelector('footer');
+            if (!footer) return;
+            const isFallback = grilleDataSource.includes('secours');
+            const badge = document.createElement('div');
+            badge.id = 'grille-source-badge';
+            badge.style.cssText = 'font-size:0.7rem; margin-top:0.5rem; padding:0.3rem 0.8rem; border-radius:12px; display:inline-block;'
+                + (isFallback
+                    ? 'background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.3);'
+                    : 'background:rgba(29,185,84,0.15); color:#4ade80; border:1px solid rgba(29,185,84,0.3);');
+            badge.innerHTML = '<i class="fas ' + (isFallback ? 'fa-exclamation-triangle' : 'fa-check-circle') + '" style="margin-right:4px;"></i>'
+                + 'Source : ' + grilleDataSource;
+            if (isFallback) {
+                badge.innerHTML += ' <span style="opacity:0.7;margin-left:6px;">(grille.json non trouvé — servez le dossier via HTTP pour tester)</span>';
+            }
+            footer.appendChild(badge);
+        }
+
+        /* ==========================================================================
+           CONSTANTES ET UTILITAIRES
+           ========================================================================== */
+        const GRID_START = 6;   // 06h00
+        const TOTAL_HOURS = 19; // 06h00 → 01h00 (19h)
+        const DISPLAY_HOURS = [6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,0];
+        const DAYS_ORDER = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+        const joursComplets = {
+            lundi: 'Lundi', mardi: 'Mardi', mercredi: 'Mercredi',
+            jeudi: 'Jeudi', vendredi: 'Vendredi', samedi: 'Samedi', dimanche: 'Dimanche'
+        };
+
+        // Obtenir le jour actuel en français
+        const todayKey = (() => {
+            const jsDay = new Date().getDay(); // 0=dim
+            const map = [6, 0, 1, 2, 3, 4, 5]; // index dans DAYS_ORDER
+            return DAYS_ORDER[map[jsDay]] || 'lundi';
+        })();
+
+        // Convertir "HH:MM" en minutes depuis minuit
+        function timeToMinutes(t) {
+            const [h, m] = t.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        // Échapper les données externes (grille.json / dashboard) avant injection HTML
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // Convertir "HH:MM" en minutes depuis le début de grille (06:00), gérant le passage minuit
+        function timeToMinutesFromStart(t) {
+            const [h, m] = t.split(':').map(Number);
+            let mins = h * 60 + m;
+            if (mins < GRID_START * 60) mins += 24 * 60;
+            return mins - GRID_START * 60;
+        }
+
+        // Convertir "HH:MM" en texte lisible
+        function formatTime(t) {
+            const [h, m] = t.split(':');
+            return (m === '00') ? `${h}h` : `${h}h${m}`;
+        }
+
+        // Calculer la position en % dans la grille (gère le passage minuit)
+        function timeToPercent(t) {
+            return (timeToMinutesFromStart(t) / (TOTAL_HOURS * 60)) * 100;
+        }
+
+        // Vérifier si un bloc est en cours de diffusion (gère le passage minuit)
+        function isNowPlaying(start, end) {
+            const now = new Date();
+            const nowMins = now.getHours() * 60 + now.getMinutes();
+            const startMins = timeToMinutes(start);
+            const endMins = timeToMinutes(end);
+            if (endMins > startMins) {
+                // Bloc normal (ex: 08:00-12:00)
+                return nowMins >= startMins && nowMins < endMins;
+            } else {
+                // Bloc traversant minuit (ex: 23:00-01:00)
+                return nowMins >= startMins || nowMins < endMins;
+            }
+        }
+
+        // Obtenir le pourcentage de la ligne "maintenant" (gère le passage minuit)
+        function getNowPercent() {
+            const now = new Date();
+            const nowMins = now.getHours() * 60 + now.getMinutes();
+            // Ne pas afficher l'indicateur entre 01:00 et 06:00 (période nuit)
+            if (nowMins >= 1 * 60 && nowMins < 6 * 60) return -1;
+            return (timeToMinutesFromStart(now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0')) / (TOTAL_HOURS * 60)) * 100;
+        }
+
+        /* ==========================================================================
+           RENDU BUREAU : GRILLE HEBDOMADAIRE
+           ========================================================================== */
+        function renderDesktopGrid() {
+            const grid = document.getElementById('scheduleGrid');
+            if (!grid) return;
+            let html = '';
+
+            // Ligne d'en-tête : case vide + 7 jours
+            html += '<div class="grid-corner"></div>';
+            DAYS_ORDER.forEach(dayKey => {
+                const isToday = dayKey === todayKey;
+                html += `<div class="grid-day-header ${isToday ? 'today' : ''}">${joursComplets[dayKey]}</div>`;
+            });
+
+            // Colonne des heures (1re colonne CSS Grid)
+            html += '<div class="time-column">';
+            DISPLAY_HOURS.forEach(h => {
+                const label = h < 10 ? `0${h}:00` : `${h}:00`;
+                html += `<div class="time-label">${label}</div>`;
+            });
+            html += '</div>';
+
+            // Colonnes jour avec blocs
+            DAYS_ORDER.forEach(dayKey => {
+                const dayData = programmeData.schedule[dayKey];
+                html += '<div class="day-column" style="position:relative;">';
+                // Hauteur fixe pour le conteneur
+                const hourH = getComputedStyle(document.documentElement).getPropertyValue('--hour-height').trim() || '60px';
+                const totalHeight = TOTAL_HOURS * parseInt(hourH);
+                html += `<div style="position:relative; height:${totalHeight}px;">`;
+
+                dayData.blocks.forEach(block => {
+                    const top = timeToPercent(block.start);
+                    let height = timeToPercent(block.end) - top;
+                    if (height <= 0) height = (timeToPercent('01:00') - top); // sécurité cross-midnight
+                    const isToday = dayKey === todayKey;
+                    const isLive = isToday && isNowPlaying(block.start, block.end);
+                    // isPast : le bloc est terminé (ne traverse pas minuit ET fin < maintenant)
+                    const nowMins = new Date().getHours() * 60 + new Date().getMinutes();
+                    const endMins = timeToMinutes(block.end);
+                    const startMins = timeToMinutes(block.start);
+                    const crossMidnight = endMins <= startMins;
+                    let isPast = false;
+                    if (crossMidnight) {
+                        isPast = nowMins >= endMins && nowMins < startMins; // passé si on est dans la zone 01:00-06:00... pas tout à fait
+                        // Plus simple : un bloc cross-midnight est past seulement si on est après sa fin (ex: après 01:00 ET avant son début)
+                        isPast = (nowMins >= endMins && nowMins < startMins);
+                    } else {
+                        isPast = nowMins >= endMins;
+                    }
+
+                    html += `<div class="program-block ${isPast && !isLive ? 'is-past' : ''}"
+                                  style="top:${top}%; height:${height}%; background:${block.color}22; border-left-color:${block.color}; ${isPast && !isLive ? 'opacity:0.45;' : ''}"
+                                  title="${escapeHtml(block.title)} — ${formatTime(block.start)} à ${formatTime(block.end)}${block.host ? ' — ' + escapeHtml(block.host) : ''}">`;
+                    if (isLive) {
+                        html += '<div class="badge-live"><i class="fas fa-broadcast-tower" style="margin-right:3px;font-size:0.55rem;"></i> EN DIRECT</div>';
+                    }
+                    html += `<div class="block-title" style="color:${block.color}">${escapeHtml(block.title)}</div>`;
+                    html += `<div class="block-desc">${escapeHtml(block.description)}</div>`;
+                    html += '</div>';
+                });
+
+                // Lignes horaires de fond
+                for (let h = 0; h <= TOTAL_HOURS; h++) {
+                    const topPct = (h / TOTAL_HOURS) * 100;
+                    const isMidnight = h >= 17; // 23:00, 00:00, 01:00
+                    html += `<div style="position:absolute; top:${topPct}%; left:0; right:0; height:1px; background:${isMidnight ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)'}; pointer-events:none;"></div>`;
+                }
+
+                html += '</div></div>'; // fin day-column-inner, fin day-column
+            });
+
+            // ── Ligne Nuit (01:00 - 06:00) ──
+            html += '<div style="grid-column:1/-1; background:linear-gradient(180deg,#1a1a2e,#0d0d1a); color:#6b7280; text-align:center; padding:0.6rem 0.3rem; font-size:0.75rem; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:6px;"><span style="font-size:1rem;">\u{1F319}</span> 01:00 – 06:00 <span style="opacity:0.6; font-size:0.65rem;">Programme de nuit</span></div>';
+
+            grid.innerHTML = html;
+
+            // Indicateur "maintenant"
+            const nowPct = getNowPercent();
+            if (nowPct >= 0 && nowPct <= 100) {
+                const indicator = document.createElement('div');
+                indicator.className = 'now-indicator';
+                indicator.style.top = `calc(${nowPct}% + 40px)`; // 40px = hauteur de l'en-tête environ
+                document.querySelector('.schedule-grid-wrapper').appendChild(indicator);
+            }
+        }
+
+        /* ==========================================================================
+           RENDU MOBILE : TIMELINE QUOTIDIENNE
+           ========================================================================== */
+        let selectedDay = todayKey;
+
+        function renderDayTabs() {
+            const tabsContainer = document.getElementById('dayTabs');
+            if (!tabsContainer) return;
+            let html = '';
+            DAYS_ORDER.forEach(dayKey => {
+                const isActive = dayKey === selectedDay;
+                const isToday = dayKey === todayKey;
+                html += `<div class="day-tab ${isActive ? 'active' : ''} ${isToday ? 'today-tab' : ''}"
+                              role="tab"
+                              aria-selected="${isActive}"
+                              data-day="${dayKey}">${joursComplets[dayKey]}</div>`;
+            });
+            tabsContainer.innerHTML = html;
+
+            // Événements de clic
+            tabsContainer.querySelectorAll('.day-tab').forEach(tab => {
+                tab.addEventListener('click', function() {
+                    selectedDay = this.dataset.day;
+                    renderDayTabs();
+                    renderTimeline();
+                });
+            });
+        }
+
+        function renderTimeline() {
+            const container = document.getElementById('dayTimeline');
+            if (!container) return;
+            const dayData = programmeData.schedule[selectedDay];
+            if (!dayData) return;
+
+            const nowMins = new Date().getHours() * 60 + new Date().getMinutes();
+
+            let html = '';
+            dayData.blocks.forEach(block => {
+                // Le badge EN DIRECT n'a de sens que si l'onglet affiché est le jour courant
+                const isLive = (selectedDay === todayKey) && isNowPlaying(block.start, block.end);
+                const blockEndMins = timeToMinutes(block.end);
+                const blockStartMins = timeToMinutes(block.start);
+                const crossMidnight = blockEndMins <= blockStartMins;
+                let isPast;
+                if (crossMidnight) {
+                    isPast = (nowMins >= blockEndMins && nowMins < blockStartMins) && !isLive;
+                } else {
+                    isPast = blockEndMins <= nowMins && !isLive;
+                }
+
+                html += `<div class="timeline-block ${isPast ? 'is-past' : ''}" style="border-left-color:${block.color};">`;
+                if (isLive) {
+                    html += '<div class="tl-badge-live"><i class="fas fa-broadcast-tower" style="margin-right:3px;"></i> EN DIRECT</div>';
+                }
+                html += `<div class="tl-time">
+                            <i class="far fa-clock" style="color:${block.color}"></i>
+                            ${formatTime(block.start)} &mdash; ${formatTime(block.end)}
+                         </div>`;
+                html += `<div class="tl-title" style="color:${block.color}">${escapeHtml(block.title)}</div>`;
+                html += `<div class="tl-desc">${escapeHtml(block.description)}</div>`;
+                html += '</div>';
+            });
+
+            container.innerHTML = html;
+        }
+
+        /* ==========================================================================
+           LÉGENDE
+           ========================================================================== */
+        function renderLegend() {
+            const legendContainer = document.getElementById('legendGrid');
+            if (!legendContainer) return;
+            const seen = new Map();
+
+            DAYS_ORDER.forEach(dayKey => {
+                programmeData.schedule[dayKey].blocks.forEach(block => {
+                    if (!seen.has(block.title)) {
+                        seen.set(block.title, block.color);
+                    }
+                });
+            });
+
+            let html = '';
+            seen.forEach((color, title) => {
+                html += `<div class="legend-item">
+                            <div class="legend-dot" style="background:${color}"></div>
+                            <span>${escapeHtml(title)}</span>
+                         </div>`;
+            });
+            legendContainer.innerHTML = html;
+        }
+
+        /* ==========================================================================
+           INITIALISATION
+           ========================================================================== */
+        /* Affiche une notice si la grille publiée est entièrement vide
+           (ex : version en cours de construction côté dashboard). */
+        function afficherNoticeSiGrilleVide() {
+            const nbBlocs = DAYS_ORDER.reduce(
+                (n, d) => n + ((programmeData.schedule[d] && programmeData.schedule[d].blocks) ? programmeData.schedule[d].blocks.length : 0),
+                0
+            );
+            if (nbBlocs > 0) return;
+            document.querySelectorAll('.schedule-header').forEach(h => {
+                const notice = document.createElement('div');
+                notice.className = 'grille-vide-notice';
+                notice.textContent = "La grille est en cours de construction — les programmes seront publiés très prochainement.";
+                h.appendChild(notice);
+            });
+        }
+
+        async function init() {
+            await chargerProgrammeData();
+            mettreAJourSousTitre();
+            afficherNoticeSiGrilleVide();
+            renderDesktopGrid();
+            renderDayTabs();
+            renderTimeline();
+            renderLegend();
+            afficherIndicateurSource();
+        }
+
+        /* Met à jour dynamiquement le sous-titre "SEMAINE — <label>"
+           avec le label de la version active chargé depuis grille.json.
+           Affiche juste "SEMAINE" si le label est absent ou si on est
+           en mode données de secours. */
+        function mettreAJourSousTitre() {
+            const label = programmeData?.meta?.label;
+            const texte = label
+                ? `SEMAINE &mdash; ${label}`
+                : 'SEMAINE';
+            const elDesktop = document.getElementById('grilleSubtitle');
+            const elMobile = document.getElementById('grilleSubtitleMobile');
+            if (elDesktop) elDesktop.innerHTML = texte;
+            if (elMobile) elMobile.innerHTML = texte;
+        }
+
+        init();
+    })();
+    </script>
+
+    <!-- Script pour animations au scroll -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const observerOptions = {
+                threshold: 0.1,
+                rootMargin: '0px 0px -50px 0px'
+            };
+            const observer = new IntersectionObserver(function(entries) {
+                entries.forEach(function(entry) {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('fade-in');
+                    }
+                });
+            }, observerOptions);
+            document.querySelectorAll('section').forEach(function(section) {
+                observer.observe(section);
+            });
+        });
+    </script>
+</body>
+</html>
