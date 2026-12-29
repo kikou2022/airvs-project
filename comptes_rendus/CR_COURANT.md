@@ -2,9 +2,20 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour : 29/12/2026 — lot « 2026.12.29-D » (Programmation avancée,
-> étape 1) — livré par installateur autocontenu, en attente d'application** ·
-> base : a20add7 (29/12/2026, dernier commit de origin/main à la rédaction).
+> **Mis à jour : 29/12/2026 — lot « 2026.12.29-E » (version worker attendue)**
+> · base : lot 29-D appliqué (2 commits au-dessus de a20add7) · livré par
+> installateur autocontenu, en attente d'application.
+
+## Lot 2026.12.29-E : version worker attendue par le dashboard
+
+Oubli du lot 29-D : le worker passe en 2026.12.29-D mais
+`config.py` attendait encore 2026.12.25-B (fausse alerte « Redéployez »).
+Correctif : `WORKER_VERSION_ATTENDUE = '2026.12.29-D'`. La recette contrôle
+désormais que les deux valeurs concordent. Déploiement : script deploy puis
+relance Flask sur .39 ; le worker n'est PAS à redémarrer.
+
+Recette du 29-D validée par l'exploitant (hors cette alerte). Créneau #9
+(station 7, `dernier_lancement` vide) supprimé par l'exploitant.
 
 ## Lot 2026.12.29-D : retrait de l'ancien outil, coquille du nouvel onglet
 
