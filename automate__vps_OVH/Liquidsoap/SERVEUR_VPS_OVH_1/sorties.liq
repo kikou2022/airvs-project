@@ -16,7 +16,7 @@
         name = "AIRVS", description = "La Radio en 1 CLIC !", genre = "GENIALE", url = "stream2",
         password = "idylle2013@SL",
         mount = "stream2", 
-        mksafe(buffer(radio))
+        mksafe(buffer(buffer=5., max=15., radio))
     )
     output.icecast(%mp3(bitrate=320), # stream haute qualité pour diffusion en AAC via script liquidsoap en docker
         host = "icecast-vps-ovh.airvs.fr",
@@ -24,6 +24,6 @@
         name = "AIRVS", description = "La Radio en 1 CLIC !", genre = "UNIQUE", url = "stream4",
         password = "idylle2013@SL",
         mount = "stream4", 
-        mksafe(buffer(radio))
+        mksafe(buffer(buffer=5., max=15., radio))
     )
 
