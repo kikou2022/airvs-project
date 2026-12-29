@@ -6,6 +6,8 @@ Contient :
   - Relance du flux via SSH (systemctl restart)
   - Proxy audience temps réel et historique (délégation au worker Ubuntu)
   - Helper générique _worker_task_proxy (insertion tâche + polling)
+  - Lot 2026.12.29-A : sonde d'état en arrière-plan (cache) +
+    /api/monitoring/etat instantané (zéro SSH côté navigateur)
 
 Phase 1 multi-stations (2026-10-29) :
   - Toutes les routes acceptent un paramètre optionnel <stream_id>
@@ -18,11 +20,12 @@ Phase 1 multi-stations (2026-10-29) :
 import json
 import os
 import re
+import threading
 import time
 
 import pymysql
 import subprocess as sp
-from datetime import date
+from datetime import date, datetime
 from flask import Blueprint, Response, jsonify, request
 
 from config import (
@@ -159,24 +162,266 @@ def _host_label(host_key):
 def _systemctl_ssh(ssh_user, ssh_host, service_name, action):
     """systemctl <action> par SSH avec timeout étendu et garde anti-faux-échec.
 
-    Retour exploitant 28/12/2026 : « Échec démarrage sur dell : Timeout SSH
-    (10s) » alors que le monitoring FINIT par se lancer — un timeout n'est
-    PAS un échec certain. Le timeout passe à 25 s (SSH_TIMEOUT_LECTURE
-    pour la relecture) ; s'il expire quand même, on RELIT l'état réel
-    (is-active) : service actif => succès assumé, et surtout AUCUN
-    rollback qui redémarrerait l'ancien service en double sur le host
-    libéré.
+    Retour exploitant 28/12/2026 : « Timeout SSH (10s) » au démarrage sur
+    dell ALORS QUE le monitoring finit par se lancer — un timeout n'est
+    PAS un échec certain. Le timeout passe à 25 s ; s'il expire quand même,
+    on RELIT l'état réel (is-active) : service actif => succès assumé,
+    et surtout AUCUN rollback qui redémarrerait l'ancien service en
+    double sur la machine cible.
+
+    Lot 2026.12.29-A : l'action est marquée « en cours » pour que la sonde
+    d'état NE lance PAS de SSH concurrent sur la même machine (machine
+    chargée = la cause profonde des faux « injoignable »), et la sonde est
+    réveillée à la fin pour rafraîchir le cache aussitôt.
     """
-    rc, stdout, stderr = _ssh_generic(ssh_user, ssh_host,
-                                      f"sudo systemctl {action} {service_name}",
-                                      timeout=SSH_SYSTEMCTL_TIMEOUT)
-    if rc != 0 and "Timeout SSH" in (stderr or "") and action in ("start", "restart"):
-        rc_v, out_v, _ = _ssh_generic(ssh_user, ssh_host,
-                                      f"systemctl is-active {service_name}",
-                                      timeout=SSH_TIMEOUT_LECTURE)
-        if rc_v == 0 and out_v.strip() == "active":
-            return 0, stdout, ""
-    return rc, stdout, stderr
+    cle = f"{ssh_user}@{ssh_host}"
+    _actions_en_cours[cle] = _actions_en_cours.get(cle, 0) + 1
+    try:
+        rc, stdout, stderr = _ssh_generic(ssh_user, ssh_host,
+                                          f"sudo systemctl {action} {service_name}",
+                                          timeout=SSH_SYSTEMCTL_TIMEOUT)
+        if rc != 0 and "Timeout SSH" in (stderr or "") and action in ("start", "restart"):
+            rc_v, out_v, _ = _ssh_generic(ssh_user, ssh_host,
+                                          f"systemctl is-active {service_name}",
+                                          timeout=SSH_TIMEOUT_LECTURE)
+            if rc_v == 0 and out_v.strip() == "active":
+                return 0, stdout, ""
+        return rc, stdout, stderr
+    finally:
+        _actions_en_cours[cle] = max(0, _actions_en_cours.get(cle, 0) - 1)
+        _reveiller_sonde()
+
+
+# ════════════════════════════════════════════════════════════════
+# Lot 2026.12.29-A — SONDE D'ÉTAT EN ARRIÈRE-PLAN (cache instantané)
+# ────────────────────────────────────────────────────────────────
+# Retour exploitant du 28-29/12 (page « lecteur V3 », capture 28/12
+# 23:51) : la page monitoring sortait du dashboard et PARAISAIT morte
+# — chaque rechargement déclenchait des SSH synchrones côté navigateur
+# (statut, volume, overview) : machines chargées => tout affichait
+# « INJOIGNABLE » alors que le monitoring tournait, et les commandes
+# étaient désactivées d'office.
+#
+# Principes de ce lot :
+#   1. LE LECTEUR RESTE DANS LE DASHBOARD (onglet « Monitoring antenne ») ;
+#   2. ZÉRO SSH DÉCLENCHÉ PAR LE NAVIGATEUR pour l'état : un thread sonde
+#      interroge CHAQUE machine (1 SSH combiné : services + volume +
+#      charge + titres) toutes les SONDE_INTERVALLE secondes et alimente
+#      un cache ; /api/monitoring/etat répond instantanément (< 50 ms) ;
+#   3. plus de faux « injoignable » : l'état INJOIGNABLE n'est affiché
+#      qu'après SONDE_INJOIGNABLE_APRES échecs consécutifs ; avant cela
+#      l'état reste « VÉRIFICATION » avec la dernière donnée connue ;
+#   4. une machine lente à répondre reste UTILISABLE : badge « SSH LENT »
+#      avec la charge, commandes actives.
+# ════════════════════════════════════════════════════════════════
+
+MONITORING_ETAT_VERSION = "2026.12.29-A"
+SONDE_INTERVALLE = 10          # s entre 2 sondes d'une même machine
+SONDE_SSH_TIMEOUT = 15          # s — généreux : machine chargée ≠ injoignable
+SONDE_INJOIGNABLE_APRES = 3     # échecs consécutifs avant d'afficher INJOIGNABLE
+SONDE_LATENCE_LENTE = 5.0       # s — au-delà : badge « SSH LENT » (machine chargée)
+
+_etat_machines = {}             # host_key -> snapshot (dict, cf. _snapshot_initial)
+_etat_lock = threading.Lock()
+_sonde_wake = threading.Event()
+_sonde_demarree = False
+_sonde_start_lock = threading.Lock()
+_actions_en_cours = {}          # "user@host" -> nb d'actions SSH en cours
+
+
+def _snapshot_initial(host_key, label, ssh_host, ssh_user):
+    return {
+        "host_key": host_key, "label": label, "ip": ssh_host, "user": ssh_user,
+        "etat": "verification",     # verification | ok | lent | injoignable
+        "latence_s": None,
+        "echecs_consecutifs": 0,
+        "derniere_reussite": None,   # ISO
+        "dernier_cycle": None,       # ISO
+        "sans_reponse_s": None,      # âge de la dernière réussite (calculé à la lecture)
+        "charge": "", "uptime": "",
+        "volume": None,
+        "services": {},               # sid -> état systemctl (active/inactive/failed…)
+        "titres": {},                 # sid -> dernier « Titre : » du journal
+        "derniere_erreur": "",
+    }
+
+
+def _machines_de_monitoring():
+    """Cartographie des machines à sonder : host_key -> config.
+
+    Construite depuis MONITORING_STREAMS : chaque machine porte TOUS les
+    services de monitoring qui peuvent y tourner (un par stream).
+    """
+    machines = {}
+    for sid, stream in MONITORING_STREAMS.items():
+        for host_key, host_cfg in stream.get("hosts", {}).items():
+            m = machines.setdefault(host_key, {
+                "label": _host_label(host_key),
+                "ssh_host": host_cfg["ssh_host"],
+                "ssh_user": host_cfg["ssh_user"],
+                "services": {},
+            })
+            m["services"][sid] = host_cfg["service_name"]
+    return machines
+
+
+def _sonde_commande(machine):
+    """LA commande unique envoyée à chaque machine par la sonde.
+
+    Sortie en lignes « K|clé|valeur » (délimiteur |, robuste aux accents
+    et aux espaces des titres) :
+      K|ok|1                          → la machine répond
+      K|charge|0.42                   → charge (loadavg 1 min)
+      K|uptime|3 days                 → uptime
+      K|svc|stream12|active           → état systemctl de chaque service
+      K|vol|Master|45%                → volume ALSA (même logique que
+                                         _volume_cmd_get, 0 SSH en plus)
+      K|titre|stream12|ARTISTE - T.  → dernier titre joué (service actif)
+    """
+    lignes = [
+        "echo 'K|ok|1'",
+        "echo \"K|charge|$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)\"",
+        "echo \"K|uptime|$(uptime -p 2>/dev/null | sed 's/^up //')\"",
+    ]
+    for sid, svc in machine["services"].items():
+        lignes.append(f"echo \"K|svc|{sid}|$(systemctl is-active {svc} 2>/dev/null)\"")
+    # Volume ALSA en 1 commande — même détection Master/Speaker/PCM que
+    # _volume_cmd_get (lot 2026.12.28-A), intégrée ICI pour ne faire qu'UN
+    # SSH par machine et par cycle.
+    lignes.append(
+        "v=$(for c in Master Speaker PCM; do "
+        "out=$(amixer -c 0 sget \"$c\" 2>/dev/null) && "
+        "echo \"$out\" | grep -q Playback && "
+        "{ echo \"$c|$(echo \"$out\" | grep -m1 -o '[0-9]\\{1,3\\}%')\"; break; }; "
+        "done); echo \"K|vol|$v\""
+    )
+    for sid, svc in machine["services"].items():
+        lignes.append(
+            f"[ \"$(systemctl is-active {svc} 2>/dev/null)\" = active ] && "
+            f"echo \"K|titre|{sid}|$(journalctl -u {svc} --no-pager -n 30 --output=cat "
+            f"2>/dev/null | grep 'Titre :' | tail -1 | sed 's/.*Titre *: *//')\" || true"
+        )
+    return " ; ".join(lignes)
+
+
+def _sonde_traiter(stdout):
+    """Analyse les lignes « K|… » d'une sonde. Retourne un dict ou None."""
+    data = {"ok": False, "charge": "", "uptime": "", "volume": None,
+            "services": {}, "titres": {}}
+    for ligne in (stdout or "").splitlines():
+        p = ligne.split("|")
+        if len(p) < 3 or p[0] != "K":
+            continue
+        cle = p[1]
+        if cle == "ok":
+            data["ok"] = True
+        elif cle == "charge":
+            data["charge"] = p[2]
+        elif cle == "uptime":
+            data["uptime"] = "|".join(p[2:])
+        elif cle == "vol":
+            vol = "|".join(p[2:])
+            m = re.match(r"^[A-Za-z]+\|(\d{1,3})%$", vol)
+            if m:
+                data["volume"] = int(m.group(1))
+        elif cle == "svc" and len(p) >= 4:
+            data["services"][p[2]] = p[3]
+        elif cle == "titre" and len(p) >= 4:
+            data["titres"][p[2]] = "|".join(p[3:])
+    return data if data["ok"] else None
+
+
+def _sonde_machine(host_key, machine):
+    """Sonde UNE machine (1 SSH) et met à jour son snapshot dans le cache."""
+    cle = f"{machine['ssh_user']}@{machine['ssh_host']}"
+    if _actions_en_cours.get(cle, 0) > 0:
+        # Une action SSH (bascule, volume…) tourne sur cette machine :
+        # on ne la concurrence pas (machine chargée = faux « injoignable »).
+        return
+
+    debut = time.monotonic()
+    rc, stdout, stderr = _ssh_generic(machine["ssh_user"], machine["ssh_host"],
+                                       _sonde_commande(machine),
+                                       timeout=SONDE_SSH_TIMEOUT)
+    latence = round(time.monotonic() - debut, 2)
+    parse = _sonde_traiter(stdout) if rc == 0 else None
+
+    with _etat_lock:
+        snap = _etat_machines.setdefault(
+            host_key,
+            _snapshot_initial(host_key, machine["label"],
+                               machine["ssh_host"], machine["ssh_user"]))
+        snap["dernier_cycle"] = datetime.now().isoformat(timespec="seconds")
+        snap["latence_s"] = latence
+        if parse is not None:
+            snap["etat"] = "lent" if latence > SONDE_LATENCE_LENTE else "ok"
+            snap["echecs_consecutifs"] = 0
+            snap["derniere_reussite"] = datetime.now().isoformat(timespec="seconds")
+            snap["derniere_erreur"] = ""
+            snap["charge"] = parse["charge"]
+            snap["uptime"] = parse["uptime"]
+            snap["volume"] = parse["volume"]
+            snap["services"] = parse["services"]
+            snap["titres"] = parse["titres"]
+        else:
+            snap["echecs_consecutifs"] += 1
+            snap["derniere_erreur"] = stderr or "SSH sans réponse"
+            # Un échec isolé (machine chargée, SSH lent) n'est PAS une
+            # panne confirmée : « VÉRIFICATION » jusqu'à N échecs de suite.
+            snap["etat"] = ("injoignable"
+                            if snap["echecs_consecutifs"] >= SONDE_INJOIGNABLE_APRES
+                            else "verification")
+
+
+def _boucle_sondes():
+    """Thread démon : sonde TOUTES les machines en parallèle à chaque cycle."""
+    machines = _machines_de_monitoring()
+    while True:
+        threads = []
+        for host_key, machine in machines.items():
+            t = threading.Thread(target=_sonde_machine,
+                                 args=(host_key, machine), daemon=True)
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+        _sonde_wake.wait(timeout=SONDE_INTERVALLE)
+        _sonde_wake.clear()
+
+
+def _demarrer_sondeur():
+    """Démarre la sonde UNE fois (garde anti double-start, app.py sans reloader)."""
+    global _sonde_demarree
+    with _sonde_start_lock:
+        if _sonde_demarree:
+            return
+        _sonde_demarree = True
+    # Le premier cycle part immédiatement : les cartes affichent
+    # « VÉRIFICATION EN COURS » puis la donnée réelle (≤ ~15 s).
+    threading.Thread(target=_boucle_sondes, daemon=True,
+                    name="airvs-sonde-monitoring").start()
+
+
+def _reveiller_sonde():
+    """Réveille la sonde (après une action) pour rafraîchir le cache vite."""
+    _sonde_wake.set()
+
+
+def _etat_machines_snapshot():
+    """Copie du cache machines avec âges calculés (thread-safe)."""
+    maintenant = datetime.now()
+    copies = {}
+    with _etat_lock:
+        for host_key, snap in _etat_machines.items():
+            item = dict(snap)
+            if snap["derniere_reussite"]:
+                try:
+                    dr = datetime.fromisoformat(snap["derniere_reussite"])
+                    item["sans_reponse_s"] = max(0, int((maintenant - dr).total_seconds()))
+                except ValueError:
+                    item["sans_reponse_s"] = None
+            copies[host_key] = item
+    return copies
 
 
 def _bridge_path_stream(s, filename):
@@ -673,13 +918,23 @@ def _get_volume_alsa(s):
 
 
 def _set_volume_alsa(s, volume):
-    """Set le volume ALSA sur la machine assignée — en 1 seule commande SSH."""
+    """Set le volume ALSA sur la machine assignée — en 1 seule commande SSH.
+
+    Lot 2026.12.29-A : action marquée « en cours » (pas de sonde SSH
+    concurrente sur la même machine) + réveil de la sonde à la fin.
+    """
     if not s.get("ssh_host"):
         return False, "Stream arrêté — pas de machine cible"
     volume = max(0, min(100, int(volume)))
-    rc, stdout, stderr = _ssh_generic(s["ssh_user"], s["ssh_host"],
-                                      _volume_cmd_set(volume),
-                                      timeout=SSH_TIMEOUT_LECTURE)
+    cle = f"{s['ssh_user']}@{s['ssh_host']}"
+    _actions_en_cours[cle] = _actions_en_cours.get(cle, 0) + 1
+    try:
+        rc, stdout, stderr = _ssh_generic(s["ssh_user"], s["ssh_host"],
+                                          _volume_cmd_set(volume),
+                                          timeout=SSH_TIMEOUT_LECTURE)
+    finally:
+        _actions_en_cours[cle] = max(0, _actions_en_cours.get(cle, 0) - 1)
+        _reveiller_sonde()
     if rc != 0:
         if "Timeout SSH" in (stderr or ""):
             return False, (f"{s['ssh_user']}@{s['ssh_host']} n'a pas répondu à temps "
@@ -776,16 +1031,96 @@ def _audience_proxy(endpoint, timeout=15):
     return jsonify({"error": "Timeout — le worker n'a pas répondu à temps"}), 504
 
 
+@player_bp.route('/api/monitoring/etat')
+@login_requis
+def api_monitoring_etat():
+    """État complet du monitoring antenne — INSTANTANÉ (lu dans le cache).
+
+    Lot 2026.12.29-A : c'est LA route du panneau « Monitoring antenne »
+    du dashboard. Elle ne déclenche AUCUN SSH : le navigateur l'appelle
+    toutes les ~5 s et reçoit en < 50 ms l'état des DEUX machines (SSH,
+    charge, volume) et des DEUX stations (service, assignment, titre en
+    cours). La sonde en arrière-plan maintient le cache à jour.
+
+    Détail de la réponse :
+      machines.<host>.etat     : verification | ok | lent | injoignable
+      machines.<host>.volume   : volume ALSA de la machine (ou null)
+      machines.<host>.services : {stream_id: état systemctl}
+      streams.<sid>.etat_service  : active | inactive | failed | stopped
+      streams.<sid>.titre_en_cours: dernier titre du journal (service actif)
+    """
+    _demarrer_sondeur()
+    machines = _etat_machines_snapshot()
+    assignment = _read_assignment()
+
+    streams = {}
+    for sid, stream in MONITORING_STREAMS.items():
+        host_key = assignment.get(sid, MONITORING_DEFAULT_HOST.get(sid, "dell"))
+        machine = machines.get(host_key) if host_key != "stopped" else None
+        item = {
+            "label":            stream["label"],
+            "couleur":          stream.get("color", ""),
+            "assigned_to":     host_key,
+            "host_label":      _host_label(host_key),
+            "available_hosts": list(stream.get("hosts", {}).keys()),
+            "etat_machine":    machine["etat"] if machine else "inconnu",
+            "etat_service":    "stopped",
+            "service_actif":   False,
+            "titre_en_cours":  "",
+            "volume":          None,
+            "latence_s":       machine.get("latence_s") if machine else None,
+            "charge":          machine.get("charge", "") if machine else "",
+        }
+        if host_key != "stopped" and machine:
+            svc = machine.get("services", {}).get(sid, "")
+            item["etat_service"] = svc
+            item["service_actif"] = (svc == "active")
+            item["titre_en_cours"] = machine.get("titres", {}).get(sid, "") if svc == "active" else ""
+            item["volume"] = machine.get("volume")
+        streams[sid] = item
+
+    return jsonify({
+        "status": "ok",
+        "version": MONITORING_ETAT_VERSION,
+        "maintenant": datetime.now().isoformat(timespec="seconds"),
+        "sonde": {
+            "intervalle_s": SONDE_INTERVALLE,
+            "timeout_ssh_s": SONDE_SSH_TIMEOUT,
+            "injoignable_apres": SONDE_INJOIGNABLE_APRES,
+        },
+        "machines": machines,
+        "streams": streams,
+    })
+
+
+@player_bp.route('/api/monitoring/sonde', methods=['POST'])
+@login_requis
+def api_monitoring_sonde():
+    """Réveille la sonde (après une action) : cache rafraîchi plus vite.
+
+    Appelée par le frontend après démarrage/arrêt/bascule/volume — la
+    carte repasse à l'état réel en ~1 cycle de sonde au lieu d'attendre
+    l'intervalle complet.
+    """
+    _demarrer_sondeur()
+    _reveiller_sonde()
+    return jsonify({"status": "ok", "version": MONITORING_ETAT_VERSION})
+
+
 @player_bp.route('/api/monitoring/overview')
 @login_requis
 def api_monitoring_overview():
-    """État des DEUX streams en un appel (onglets de station + bandeau).
+    """État des DEUX streams en un appel — servi depuis le CACHE (instantané).
 
-    Lot 2026.12.28-A : chaque onglet de station affiche en continu son état
-    RÉEL (service actif ? hôte assigné ?) — plus besoin de cliquer sur un
-    onglet pour savoir ce qui tourne où. Un appel unique (1 SSH is-active
-    par stream non stoppé, timeout lecture) remplace un polling par onglet.
+    Lot 2026.12.28-A : cette route faisait 1 SSH is-active par stream à
+    CHAQUE appel => page figée quand la machine était chargée (la cause
+    profonde du « il ne répond pas » du 29/12).
+    Lot 2026.12.29-A : plus AUCUN SSH ici — lecture du cache de la sonde.
+    Forme de réponse INCHANGÉE (compatibilité lot 2026.12.28-A) + champs
+    enrichis (etat_machine, latence_s, charge).
     """
+    _demarrer_sondeur()
+    machines = _etat_machines_snapshot()
     assignment = _read_assignment()
     result = {}
     for sid, stream in MONITORING_STREAMS.items():
@@ -796,18 +1131,25 @@ def api_monitoring_overview():
             "host_label":    _host_label(host_key),
             "service_actif": False,
             "erreur":        "",
+            "etat_machine":  "inconnu",
+            "latence_s":     None,
+            "charge":        "",
         }
         if host_key == "stopped":
             item["erreur"] = "stopped"
         else:
-            host_cfg = stream.get("hosts", {}).get(host_key)
-            if host_cfg:
-                rc, stdout, _ = _ssh_generic(host_cfg["ssh_user"], host_cfg["ssh_host"],
-                                             f"systemctl is-active {host_cfg['service_name']}",
-                                             timeout=SSH_TIMEOUT_LECTURE)
-                item["service_actif"] = (rc == 0 and stdout.strip() == "active")
-                if rc != 0:
+            machine = machines.get(host_key)
+            if machine:
+                item["etat_machine"] = machine["etat"]
+                item["latence_s"] = machine.get("latence_s")
+                item["charge"] = machine.get("charge", "")
+                item["service_actif"] = machine.get("services", {}).get(sid) == "active"
+                if machine["etat"] == "injoignable":
                     item["erreur"] = "ssh"
+            else:
+                # machine jamais encore sondée : pas d'erreur rouge, la
+                # sonde vient de démarrer
+                item["etat_machine"] = "verification"
         result[sid] = item
     return jsonify({"status": "ok", "overview": result})
 

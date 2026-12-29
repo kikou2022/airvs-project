@@ -1,51 +1,35 @@
 // [P3-S3] Phase 3 Étape 3 — Extraction JS shazam-animateurs + pont-player
-// MONITORING_UI_VERSION = "2026.12.28-A"
+// MONITORING_UI_VERSION = "2026.12.29-A"
 /**
- * pont-player.js — Module Pont AzuraCast / RadioDJ
- * Gère : contrôle du player service, archives M3U, flux actif,
- *         sélecteur de flux, spectre audio (Web Audio API),
- *         lecteur audio barre fixe.
+ * pont-player.js — Module OUTILS DU PONT AzuraCast / RadioDJ
  *
- * Lot 2026.12.27-A : résilience SSH monitoring (option « ⛔ Arrêté » dans le
- *   dropdown, rafraîchissements statut/journal décalés, libellés « stopped »).
- * Lot 2026.12.28-A (retours exploitant du 28/12) :
- *   - onglets de station : point d'état temps réel + hôte assigné visibles
- *     dans CHAQUE onglet (nouvelles routes /api/monitoring/overview) ;
- *   - bandeau « Affiché » sous les onglets (quelle station est affichée) ;
- *   - bascule d'hôte : progression étape par étape + chrono, pré-annonce
- *     des streams qui seront arrêtés (conflit carte son), réactivation
- *     en 1 clic, plus d'alert() bloquant ;
- *   - état « stopped » explicite dans la carte statut ;
- *   - volume : requêtes avec délai d'attente maîtrisé + messages clairs
- *     (fin des « NetworkError when attempting to fetch resource » nus).
+ * Gère, pour la station sélectionnée (stream12 / stream6) :
+ *   - journal du player, archives M3U, flux actif,
+ *   - config des flux Icecast (changement, ajout, CORS, validation, sync),
+ *   - spectre audio (Web Audio API), lecteur audio barre fixe.
  *
- * Aucune fonction exposée sur window : tout est interne (addEventListener).
+ * Lot 2026.12.29-A (retour exploitant 28-29/12 : « le lecteur V3 sort
+ * complètement du dashboard… il ne répond pas — à revoir totalement ») :
+ *   - le module est RECENTRÉ sur les outils du pont uniquement ;
+ *   - l'ÉTAT du monitoring (2 cartes station×machine, bandeaux, volume,
+ *     bascules) vit dans monitoring-antenne.js, qui pilote la sélection
+ *     via window._pontSelectionnerStream(sid) ;
+ *   - les anciens onglets/bandeaux de station (lot 2026.12.28-A) et la
+ *     page séparée « lecteur V3 » sont remplacés par l'onglet dashboard
+ *     « Monitoring antenne » ;
+ *   - le polling du flux actif est ralenti (30 s) et ne tourne QUE si le
+ *     pane monitoring est affiché (moins de SSH vers les machines).
  */
 (function() {
     'use strict';
-    // Phase 1 multi-stations (2026-10-29) : stream actuellement sélectionné dans les tabs.
-    // 'stream12' = Station 7 (DELL .30), 'stream6' = Station 6 (K53SC .37).
-    // Toutes les routes de monitoring utilisent cette variable dans l'URL.
+    // Station alimentant les outils (positionnée par monitoring-antenne.js
+    // via window._pontSelectionnerStream, ou par l'URL #stream6/#stream12).
     var currentStreamId = 'stream12';
-    // Lot 2026.12.28-A : dernier assignment connu (tous streams) — sert à
-    // pré-annoncer les streams qui seront arrêtés lors d'une bascule.
-    var lastAssignment = {};
-
-    // ── Helpers lot 2026.12.28-A ──
-    function streamLabel(sid) {
-        return sid === 'stream12' ? 'Station 7 (stream12)' : 'Station 6 (stream6)';
-    }
-
-    function hostLabel(hostKey) {
-        if (hostKey === 'dell') return 'DELL .30';
-        if (hostKey === 'k53sc') return 'K53SC .37';
-        if (hostKey === 'stopped') return 'Arrêté';
-        return hostKey || '—';
-    }
+    var _selectionInitialeFaite = false;
 
     // fetch avec délai d'attente maîtrisé (AbortController) : évite les
     // « NetworkError when attempting to fetch resource » nus quand la
-    // machine cible tarde à répondre.
+    // machine cible tarde à répondre. (lot 2026.12.28-A, conservé)
     function fetchAvecTimeout(url, options, ms) {
         var ctrl = new AbortController();
         var t = setTimeout(function() { ctrl.abort(); }, ms || 15000);
@@ -56,16 +40,8 @@
         );
     }
 
-    function messageVolume(err, hote) {
-        if (err && err.name === 'AbortError') {
-            return 'Volume : ' + hote + ' n\u2019a pas répondu à temps — machine chargée ? Réessayez.';
-        }
-        return 'Volume : erreur réseau vers le dashboard (' +
-               (err && err.message ? err.message : 'inconnue') +
-               ') — vérifiez la connexion puis réessayez.';
-    }
-
     // Bandeau de messages du panneau monitoring (remplace les alert bloquants)
+    // Lot 2026.12.29-A : exposé pour monitoring-antenne.js (même bandeau).
     var monitoringMessageTimer = null;
     function monitoringMessage(html, type, dureeMs) {
         var box = document.getElementById('monitoring_message');
@@ -81,6 +57,7 @@
             }, dureeMs || 9000);
         }
     }
+    window._airvsMessageMonitoring = monitoringMessage;
 
     // ── Références DOM ──
     var archiveContent = document.getElementById('flux_archive_content');
@@ -93,53 +70,8 @@
     var lecteurClose = document.getElementById('lecteur_close');
 
     // ════════════════════════════════════
-    // PONT AZURACAST / RADIODJ — PLAYER
+    // JOURNAL DU PLAYER (station sélectionnée)
     // ════════════════════════════════════
-
-    // ── Status du player ──
-    function fetchPlayerStatus() {
-        fetch('/api/airvs_player/' + currentStreamId + '/status?t=' + Date.now())
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                let dot = document.getElementById('player_status_dot');
-                let txt = document.getElementById('player_status_text');
-                let uptime = document.getElementById('player_uptime');
-                let titreEncours = document.getElementById('player_titre_en_cours');
-
-                // Lot 2026.12.28-A : assignment « stopped » — état EXPLICITE
-                // (avant : « Inaccessible » rouge, source de confusion).
-                // Préfixe au lieu d'égalité : le message 27-A est plus long.
-                if (String(data.erreur || '').indexOf('Stream arrêté') === 0) {
-                    dot.style.background = '#ffc107';
-                    txt.textContent = 'Monitoring arrêté';
-                    uptime.innerHTML = 'Stream arrêté (assignment « stopped ») — choisissez '
-                        + 'un hôte dans « Monitoring par » ci-dessous pour le réactiver.';
-                    titreEncours.textContent = '—';
-                } else if (data.erreur) {
-                    dot.style.background = '#dc3545';
-                    txt.textContent = 'Inaccessible';
-                    uptime.textContent = data.erreur;
-                    titreEncours.textContent = '—';
-                } else if (data.service_actif) {
-                    dot.style.background = '#198754';
-                    txt.textContent = 'En lecture';
-                    uptime.textContent = data.service_depuis ? 'Depuis : ' + data.service_depuis : '';
-                    titreEncours.textContent = data.titre_en_cours || '(aucun titre détecté)';
-                } else {
-                    dot.style.background = '#ffc107';
-                    txt.textContent = 'Arrêté';
-                    uptime.textContent = data.service_statut || '';
-                    titreEncours.textContent = '—';
-                }
-                majBandeauAffiche();
-            })
-            .catch(function() {
-                document.getElementById('player_status_dot').style.background = '#6c757d';
-                document.getElementById('player_status_text').textContent = 'Erreur SSH';
-            });
-    }
-
-    // ── Journal du player ──
     function fetchPlayerJournal() {
         fetch('/api/airvs_player/' + currentStreamId + '/journal?lignes=50&t=' + Date.now())
             .then(function(r) { return r.json(); })
@@ -175,65 +107,9 @@
         fetchPlayerJournal();
     });
 
-    // ── Boutons de contrôle du service ──
-    // Helper (v6.6 fix) : récupère le label du host actuellement assigné au currentStreamId.
-    // Utilise le dataset du dropdown monitoring_host_select qui est peuplé par fetchMonitoringAssignment().
-    // Retourne "DELL .30", "K53SC .37", ou fallback générique "le serveur" si pas encore chargé.
-    function getCurrentHostLabel() {
-        var sel = document.getElementById('monitoring_host_select');
-        if (!sel) return 'le serveur';
-        var currentHost = sel.dataset.currentHost || '';
-        if (currentHost === 'dell') return 'DELL .30';
-        if (currentHost === 'k53sc') return 'K53SC .37';
-        return 'le serveur';
-    }
-
-    function playerAction(action, btn) {
-        let originalText = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '⏳...';
-        fetch('/api/airvs_player/' + currentStreamId + '/' + action, { method: 'POST' })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-                // Lot 2026.12.28-A : bandeau dans le panneau au lieu d'un alert bloquant
-                monitoringMessage((data.status === 'success' ? '✓ ' : '⚠ ') +
-                                  (data.message || 'Réponse du serveur sans message.'),
-                                  data.status === 'success' ? 'success' : 'danger');
-                // Lot 2026.12.27-A conservé : délais DÉCALÉS — juste après une
-                // relance, la machine cible est chargée (mpv, ALSA, DB) :
-                // statut à 1,5 s, journal à 4 s, onglets (28-A) à 4 s aussi.
-                setTimeout(function() {
-                    fetchPlayerStatus();
-                }, 1500);
-                setTimeout(function() {
-                    fetchPlayerJournal();
-                    fetchMonitoringOverview();
-                }, 4000);
-            })
-            .catch(function() {
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-                monitoringMessage('Erreur de communication avec ' + getCurrentHostLabel() + '.', 'danger');
-            });
-    }
-
-    document.getElementById('btn_player_start').addEventListener('click', function() {
-        playerAction('start', this);
-    });
-    document.getElementById('btn_player_stop').addEventListener('click', function() {
-        if (confirm("Arrêter le player sur " + getCurrentHostLabel() + " ?")) {
-            playerAction('stop', this);
-        }
-    });
-    document.getElementById('btn_player_restart').addEventListener('click', function() {
-        if (confirm("Redémarrer le player sur " + getCurrentHostLabel() + " ?")) {
-            playerAction('restart', this);
-        }
-    });
-
-    // ── Archives M3U ──
+    // ════════════════════════════════════
+    // ARCHIVES M3U (station sélectionnée)
+    // ════════════════════════════════════
     function fetchArchivesList() {
         fetch('/api/airvs_archives/' + currentStreamId + '?t=' + Date.now())
             .then(function(r) { return r.json(); })
@@ -418,7 +294,6 @@
             alert(data.message);
             fetchFluxConfig();
             setTimeout(function() {
-                fetchPlayerStatus();
                 fetchPlayerJournal();
             }, 2000);
         })
@@ -449,24 +324,24 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (data.status === 'ok') {
-                alert(data.message);
-                document.getElementById('flux_add_id').value = '';
-                document.getElementById('flux_add_nom').value = '';
-                document.getElementById('flux_add_url').value = '';
-                document.getElementById('flux_add_bitrate').value = '';
-                document.getElementById('flux_add_detail').value = '';
-                document.getElementById('flux_add_form').classList.remove('show');
-                fetchFluxConfig();
-            } else {
-                alert('Erreur : ' + data.message);
-            }
-        })
-        .catch(function() {
-            alert('Erreur de communication.');
-        });
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.status === 'ok') {
+                    alert(data.message);
+                    document.getElementById('flux_add_id').value = '';
+                    document.getElementById('flux_add_nom').value = '';
+                    document.getElementById('flux_add_url').value = '';
+                    document.getElementById('flux_add_bitrate').value = '';
+                    document.getElementById('flux_add_detail').value = '';
+                    document.getElementById('flux_add_form').classList.remove('show');
+                    fetchFluxConfig();
+                } else {
+                    alert('Erreur : ' + data.message);
+                }
+            })
+            .catch(function() {
+                alert('Erreur de communication.');
+            });
     });
 
     // ── Vérifier CORS Icecast ──
@@ -550,7 +425,6 @@
                 alert(data.message);
                 if (data.status === 'ok') {
                     setTimeout(function() {
-                        fetchPlayerStatus();
                         fetchPlayerJournal();
                     }, 2000);
                 }
@@ -790,378 +664,39 @@
     }
 
     // ════════════════════════════════════
-    // Phase 1 multi-stations (2026-10-29) : handler tab switching
-    // Lot 2026.12.28-A : mémorise l'onglet dans l'URL (rechargement) et met
-    // à jour le bandeau « Affiché » — on sait TOUJOURS quelle station est
-    // affichée en dessous.
-    function changerStreamAffiche(sid) {
+    // SÉLECTION DE LA STATION DES OUTILS
+    // (Lot 2026.12.29-A : pilotée par monitoring-antenne.js)
+    // ════════════════════════════════════
+    function selectionnerStream(sid) {
+        if (sid !== 'stream12' && sid !== 'stream6') sid = 'stream12';
+        if (sid === currentStreamId && _selectionInitialeFaite) return;
         currentStreamId = sid;
+        _selectionInitialeFaite = true;
         try { history.replaceState(null, '', '#' + sid); } catch (e) {}
-        majBandeauAffiche();
-        fetchPlayerStatus();
         fetchPlayerJournal();
         fetchArchivesList();
         fetchFluxStatus();
-        fetchMonitoringAssignment();
-        fetchMonitoringVolume();
+        fetchFluxConfig();
     }
 
-    document.querySelectorAll('#player_streams_tabs a').forEach(function(tab) {
-        tab.addEventListener('click', function(e) {
-            e.preventDefault();
-            document.querySelectorAll('#player_streams_tabs a').forEach(function(t) {
-                t.classList.remove('active');
-            });
-            this.classList.add('active');
-            changerStreamAffiche(this.dataset.stream);
-        });
-    });
-
-    // Lot 2026.12.28-A : bandeau « Affiché » sous les onglets
-    function majBandeauAffiche() {
-        var elStream = document.getElementById('monitoring_displayed_stream');
-        var elHost = document.getElementById('monitoring_displayed_host');
-        var elState = document.getElementById('monitoring_displayed_state');
-        if (!elStream || !elHost || !elState) return;
-        elStream.textContent = streamLabel(currentStreamId);
-        var info = lastAssignment[currentStreamId];
-        var hostKey = info ? info.assigned_to : '';
-        elHost.textContent = hostLabel(hostKey);
-        // État : lu sur l'onglet correspondant (maj par fetchMonitoringOverview)
-        var dot = document.getElementById('tabdot-' + currentStreamId);
-        if (dot && dot.classList.contains('etat-actif')) {
-            elState.textContent = 'SERVICE ACTIF';
-            elState.className = 'badge text-bg-success';
-        } else if (hostKey === 'stopped') {
-            elState.textContent = 'ARRÊTÉ (stopped)';
-            elState.className = 'badge text-bg-warning';
-        } else if (dot && dot.classList.contains('etat-erreur')) {
-            elState.textContent = 'INJOIGNABLE';
-            elState.className = 'badge text-bg-danger';
-        } else {
-            elState.textContent = '…';
-            elState.className = 'badge text-bg-secondary';
-        }
-    }
-
-    // Lot 2026.12.28-A : état des DEUX stations (onglets) en un appel
-    function fetchMonitoringOverview() {
-        fetchAvecTimeout('/api/monitoring/overview?t=' + Date.now(), null, 15000)
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (data.status !== 'ok') return;
-                var overview = data.overview || {};
-                Object.keys(overview).forEach(function(sid) {
-                    var info = overview[sid];
-                    var dot = document.getElementById('tabdot-' + sid);
-                    var host = document.getElementById('tabhost-' + sid);
-                    if (host) host.textContent = info.host_label || info.assigned_to || '—';
-                    if (!dot) return;
-                    dot.className = 'player-tab-dot ' + (
-                        info.erreur === 'stopped' ? 'etat-arrete' :
-                        (info.service_actif ? 'etat-actif' :
-                         (info.erreur === 'ssh' ? 'etat-erreur' : 'etat-inconnu'))
-                    );
-                    dot.title = 'Service ' + (info.service_actif ? 'ACTIF' : 'arrêté') +
-                                ' sur ' + (info.host_label || '?');
-                });
-                majBandeauAffiche();
-            })
-            .catch(function(err) {
-                console.warn('[monitoring] fetchOverview error:', err);
-            });
-    }
-
-    // Phase 2 (2026-10-29) : fetch l'assignment courant + populate le dropdown
-    // Lot 2026.12.28-A : garde aussi un snapshot complet (lastAssignment) pour
-    // pré-annoncer les streams qui seront arrêtés lors d'une bascule.
-    function fetchMonitoringAssignment() {
-        fetch('/api/monitoring/assignment?t=' + Date.now())
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (data.status !== 'ok') return;
-                var assignment = data.assignment || {};
-                lastAssignment = assignment;
-                var streamInfo = assignment[currentStreamId];
-                if (!streamInfo) { majBandeauAffiche(); return; }
-
-                var sel = document.getElementById('monitoring_host_select');
-                if (sel) {
-                    // Stocker le host courant dans le dataset
-                    sel.dataset.currentHost = streamInfo.assigned_to;
-
-                    // Peupler le dropdown avec les hosts disponibles
-                    var html = '';
-                    (streamInfo.available_hosts || []).forEach(function(h) {
-                        var selected = (h === streamInfo.assigned_to) ? ' selected' : '';
-                        html += '<option value="' + h + '"' + selected + '>' + hostLabel(h) + '</option>';
-                    });
-                    // Lot 2026.12.27-A conservé : option « ⛔ Arrêté » TOUJOURS
-                    // visible et sélectionnée quand c'est l'état réel.
-                    html += '<option value="stopped"'
-                          + (streamInfo.assigned_to === 'stopped' ? ' selected' : '')
-                          + '>⛔ Arrêté (aucun hôte)</option>';
-                    sel.innerHTML = html;
-                }
-                majBandeauAffiche();
-            })
-            .catch(function(err) {
-                console.warn('[monitoring] fetchAssignment error:', err);
-            });
-    }
-
-    // Phase 2 (2026-10-30) : fetch le volume ALSA du stream courant
-    // Lot 2026.12.28-A : délai d'attente maîtrisé côté navigateur (la lecture
-    // serveur tient en 1 SSH rapide depuis ce lot) + message d'aide si échec.
-    function fetchMonitoringVolume() {
-        var slider = document.getElementById('monitoring_volume_slider');
-        var label = document.getElementById('monitoring_volume_label');
-        if (!slider || !label) return;
-
-        fetchAvecTimeout('/api/monitoring/volume/' + currentStreamId + '?t=' + Date.now(), null, 15000)
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (data.status === 'ok' && data.volume !== null && data.volume !== undefined) {
-                    slider.value = data.volume;
-                    slider.disabled = false;
-                    label.textContent = data.volume + '%';
-                } else {
-                    slider.value = 0;
-                    slider.disabled = true;
-                    // Lot 2026.12.27-A : préfixe au lieu d'égalité stricte
-                    // (le message backend « Stream arrêté (… » est plus long).
-                    label.textContent = String(data.message || '').indexOf('Stream arrêté') === 0 ? 'Arrêté' : '—';
-                }
-            })
-            .catch(function(err) {
-                console.warn('[monitoring] fetchVolume error:', err);
-                label.textContent = '—';
-            });
-    }
-
-    // Phase 2 (2026-10-30) : set le volume ALSA
-    // Lot 2026.12.28-A : délai d'attente maîtrisé + messages explicites —
-    // fini le « NetworkError when attempting to fetch resource » brut.
-    window._setMonitoringVolume = function(volume) {
-        var slider = document.getElementById('monitoring_volume_slider');
-        var label = document.getElementById('monitoring_volume_label');
-        var hote = hostLabel(lastAssignment[currentStreamId] ?
-                             lastAssignment[currentStreamId].assigned_to : '');
-        if (label) label.textContent = volume + '%';
-        if (slider) slider.disabled = true;
-
-        fetchAvecTimeout('/api/monitoring/volume/' + currentStreamId, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ volume: parseInt(volume) })
-        }, 15000)
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (slider) slider.disabled = false;
-                if (data.status === 'ok') {
-                    if (label) label.textContent = data.volume + '%';
-                } else {
-                    monitoringMessage('⚠ ' + (data.message || 'Réglage du volume refusé.'), 'warning', 12000);
-                    fetchMonitoringVolume();
-                }
-            })
-            .catch(function(err) {
-                if (slider) slider.disabled = false;
-                monitoringMessage('⚠ ' + messageVolume(err, hote), 'danger', 12000);
-                fetchMonitoringVolume();
-            });
-    };
-
-    // ─────────────────────────────────────────────────────────────
-    // Lot 2026.12.28-A : bascule d'hôte RÉVISÉE.
-    // Retour exploitant : « cela met du temps donc pas simple d'identifier
-    // ce qui se déroule ». Désormais :
-    //   1. AVANT la bascule : les streams qui seront ARRÊTÉS sur l'hôte
-    //      cible (conflit carte son ALSA) sont pré-annoncés dans le confirm ;
-    //   2. PENDANT : barre de progression + étapes pré-annoncées + chrono
-    //      (les 3 SSH successifs peuvent prendre jusqu'à ~75 s) ;
-    //   3. APRÈS : résultat dans le bandeau du panneau (plus d'alert
-    //      bloquant) + bouton de réactivation en 1 clic du stream arrêté.
-    // ─────────────────────────────────────────────────────────────
-    var switchProgressTimer = null;
-
-    function afficherProgressionBascule(etapes) {
-        var box = document.getElementById('monitoring_switch_progress');
-        var steps = document.getElementById('monitoring_switch_steps');
-        if (!box || !steps) return;
-        box.style.display = '';
-        var debut = Date.now();
-        var numEtape = 0;
-        var avancement = function() {
-            var ecoule = Math.round((Date.now() - debut) / 1000);
-            var rendu = '';
-            for (var i = 0; i < etapes.length; i++) {
-                rendu += (i < numEtape ? '✓ ' : (i === numEtape ? '⏳ ' : '· ')) + etapes[i] + '<br>';
-            }
-            steps.innerHTML = 'Bascule en cours — ' + ecoule + ' s écoulées<br>' + rendu;
-        };
-        avancement();
-        switchProgressTimer = setInterval(function() {
-            // avancement indicatif : une étape toutes les ~10 s (3 SSH × 25 s max)
-            if (numEtape < etapes.length - 1 && Date.now() - debut > (numEtape + 1) * 10000) {
-                numEtape++;
-            }
-            avancement();
-        }, 1000);
-    }
-
-    function masquerProgressionBascule() {
-        if (switchProgressTimer) clearInterval(switchProgressTimer);
-        var box = document.getElementById('monitoring_switch_progress');
-        if (box) box.style.display = 'none';
-    }
-
-    function boutonReactiver(sid, hostCible) {
-        return ' <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" ' +
-               'style="font-size:.85em;" ' +
-               'onclick="window._switchMonitoringStream(\'' + sid + '\', \'' + hostCible + '\')">' +
-               'Réactiver ' + sid + ' sur ' + hostLabel(hostCible) + '</button>';
-    }
-
-    function _switchMonitoring(streamId, newHost) {
-        if (!newHost || !streamId) return;
-
-        var sel = document.getElementById('monitoring_host_select');
-        var info = lastAssignment[streamId] || {};
-        var currentHost = info.assigned_to || (sel ? (sel.dataset.currentHost || '') : '');
-
-        if (newHost === currentHost) return;
-
-        // Streams qui seront ARRÊTÉS sur l'hôte cible (Option C : une seule
-        // station par machine — conflit carte son ALSA). Pré-annonce AVANT
-        // la bascule pour lever toute surprise (« stream12 est passé stopped »).
-        var arretes = [];
-        Object.keys(lastAssignment).forEach(function(sid) {
-            if (sid !== streamId && lastAssignment[sid].assigned_to === newHost) {
-                arretes.push(sid);
-            }
-        });
-
-        var avertissement = arretes.length
-            ? '\n\n⚠ ' + arretes.map(function(s) { return streamLabel(s); }).join(', ') +
-              (arretes.length > 1 ? ' seront ARRÊTÉS' : ' sera ARRÊTÉ') +
-              ' sur ' + hostLabel(newHost) + ' (une seule station par machine — carte son).'
-            : '';
-
-        // Lot 2026.12.27-A conservé : message adapté quand on ARRÊTE le stream
-        var actionTxt = newHost === 'stopped'
-            ? 'Le service actuel sera ARRÊTÉ (aucun redémarrage ailleurs).'
-            : 'Le service actuel sera arrêté et le nouveau sera démarré.\n' +
-              'L\'audio peut être coupé pendant quelques secondes.';
-
-        if (!confirm(
-            'Basculer le monitoring de ' + streamLabel(streamId) + '\n' +
-            'de ' + hostLabel(currentHost) + ' vers ' + hostLabel(newHost) + ' ?\n\n' +
-            actionTxt + avertissement
-        )) {
-            // Annulé : remettre le dropdown à la valeur courante
-            fetchMonitoringAssignment();
-            return;
-        }
-
-        // Étapes pré-annoncées (celles du backend, dans l'ordre)
-        var etapes = [];
-        if (currentHost && currentHost !== 'stopped') {
-            etapes.push('Arrêt du service sur ' + hostLabel(currentHost));
-        }
-        if (arretes.length) {
-            etapes.push('Arrêt de ' + arretes.join(', ') + ' sur ' + hostLabel(newHost) + ' (conflit carte son)');
-        }
-        if (newHost !== 'stopped') {
-            etapes.push('Démarrage du service sur ' + hostLabel(newHost) + ' (jusqu\u2019à 25 s si machine chargée)');
-        }
-        etapes.push('Mise à jour de l\u2019assignment (monitoring_assignment.json)');
-        afficherProgressionBascule(etapes);
-
-        // Désactiver le dropdown pendant la bascule
-        if (sel) sel.disabled = true;
-
-        fetchAvecTimeout('/api/monitoring/switch/' + streamId + '/' + newHost,
-                         { method: 'POST' }, 90000)
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (sel) sel.disabled = false;
-                masquerProgressionBascule();
-                if (data.status === 'success' || (data.status === 'ok' && data.changed === false)) {
-                    var html = '✓ ' + (data.message || 'Bascule effectuée.') +
-                               '<br><small>Les informations ci-dessous concernent désormais ' +
-                               streamLabel(streamId) + '.</small>';
-                    // Proposition de réactivation des streams arrêtés (le
-                    // stream stoppé repart sur l'AUTRE machine, celle qui
-                    // vient d'être libérée)
-                    (data.stopped_streams || []).forEach(function(sid) {
-                        var infoAutre = lastAssignment[sid] || {};
-                        var autre = infoAutre.assigned_to === 'dell' ? 'k53sc' : 'dell';
-                        html += '<br>' + boutonReactiver(sid, autre);
-                    });
-                    monitoringMessage(html, 'success', 0);
-                    // Re-fetch toutes les données depuis le nouveau host
-                    fetchPlayerStatus();
-                    fetchPlayerJournal();
-                    fetchArchivesList();
-                    fetchFluxStatus();
-                    fetchMonitoringAssignment();
-                    fetchMonitoringVolume();
-                    fetchMonitoringOverview();
-                } else {
-                    monitoringMessage('⚠ ' + (data.message || 'Échec de la bascule'), 'danger', 0);
-                    fetchMonitoringAssignment();
-                    fetchMonitoringOverview();
-                }
-            })
-            .catch(function(err) {
-                if (sel) sel.disabled = false;
-                masquerProgressionBascule();
-                monitoringMessage('⚠ Bascule interrompue : ' +
-                                 (err && err.message ? err.message : 'erreur réseau') +
-                                 '. Vérifiez l\u2019état des stations ci-dessus puis réessayez.', 'danger', 0);
-                fetchMonitoringAssignment();
-                fetchMonitoringOverview();
-            });
-    }
-
-    // Handler du dropdown « Monitoring par » (stream affiché)
-    window._switchMonitoringHost = function(newHost) {
-        _switchMonitoring(currentStreamId, newHost);
-    };
-
-    // Lot 2026.12.28-A : bascule d'un stream précis (bouton de réactivation)
-    window._switchMonitoringStream = function(streamId, newHost) {
-        _switchMonitoring(streamId, newHost);
-    };
+    // Pont public pour monitoring-antenne.js (et usage manuel en console)
+    window._pontSelectionnerStream = selectionnerStream;
+    window._pontRafraichirJournal = fetchPlayerJournal;
 
     // INITIALISATION DU PONT
     // ════════════════════════════════════
-    setInterval(fetchPlayerStatus, 15000);
-    setInterval(fetchFluxStatus, 10000);
-    // Lot 2026.12.28-A : état des 2 stations (onglets) toutes les 20 s
-    setInterval(fetchMonitoringOverview, 20000);
+    // Lot 2026.12.29-A : le flux actif est rafraîchi toutes les 30 s et
+    // UNIQUEMENT quand le pane monitoring est affiché (avant : 10 s en
+    // permanence — des SSH inutiles vers des machines parfois chargées).
+    setInterval(function() {
+        var pane = document.getElementById('nav-monitoring');
+        if (pane && !pane.classList.contains('active')) return;
+        fetchFluxStatus();
+    }, 30000);
 
-    // Lot 2026.12.28-A : restaurer l'onglet mémorisé dans l'URL (#stream6)
+    // Onglet mémorisé dans l'URL (#stream6 / #stream12) — conservé du
+    // lot 2026.12.28-A : les outils s'ouvrent sur la dernière station.
     var hashInitial = (location.hash || '').replace('#', '');
-    if (hashInitial === 'stream6' || hashInitial === 'stream12') {
-        var onglet = document.querySelector('#player_streams_tabs a[data-stream="' + hashInitial + '"]');
-        if (onglet) {
-            document.querySelectorAll('#player_streams_tabs a').forEach(function(t) {
-                t.classList.remove('active');
-            });
-            onglet.classList.add('active');
-            currentStreamId = hashInitial;
-        }
-    }
-
-    fetchPlayerStatus();
-    fetchPlayerJournal();
-    fetchArchivesList();
-    fetchFluxStatus();
-    fetchFluxConfig();
-    fetchMonitoringAssignment();
-    fetchMonitoringVolume();
-    fetchMonitoringOverview();
+    selectionnerStream(hashInitial === 'stream6' ? 'stream6' : 'stream12');
 
 })();

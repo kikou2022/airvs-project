@@ -909,7 +909,12 @@ body.airvs-theme-dark hr {
     }
 }/* ─── Phase 19.1 — B1 : Badges AzuraCast (système de flags AZURA_*_S*) ─── */
 /* Émis par static/js/modules/azura_flags.js (Phase 15) — utilisés partout où
-   un titre est marqué IN_AZURACAST/AZURA_PUSHED_S6_S7/AZURA_ACTIVE_*/etc.
+   un titre est marqué IN_AZURACAST, AZURA_PUSHED_S6_S7, AZURA_ACTIVE_*, etc.
+   (Lot 2026.12.29-A : l'ancien texte énumérait les formats « AZURA_ACTIVE_*
+   slash etc. » ; l'astérisque suivi du slash FERMAIT ce commentaire en plein
+   milieu — depuis la phase 19.1, le parseur CSS de Chromium ignorait TOUTE
+   la fin de ce fichier : badges Azura, onglets 28-A, et les bandeaux du
+   présent lot.)
    Compatibilité : ancien format 'IN_AZURACAST' (legacy, classe .badge-azura
    simple) et nouveau format AZURA_*_S* (5 variantes).
    
@@ -972,29 +977,71 @@ body.airvs-theme-dark hr {
 /* ──────────────────────────────────────────────────────────────────────── */
 
 /* ═════════════════════════════════════════════════════════════════════════
-   Lot 2026.12.28-A — Panneau monitoring antenne : onglets de station
-   Point d'état temps réel dans chaque onglet (vert = service actif,
-   jaune = arrêté / assignment « stopped », rouge = machine injoignable,
-   gris = inconnu) + mise en évidence franche de l'onglet sélectionné.
-   ═══════════════════════════════════════════════════════════════════════ */
-.player-tab-dot {
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    display: inline-block;
-    margin-right: 3px;
-    vertical-align: middle;
-    background: #6c757d;
-    border: 1px solid rgba(0, 0, 0, .25);
-}
-.player-tab-dot.etat-actif    { background: #198754; }
-.player-tab-dot.etat-arrete  { background: #ffc107; }
-.player-tab-dot.etat-erreur  { background: #dc3545; }
-.player-tab-dot.etat-inconnu { background: #6c757d; }
+   Lot 2026.12.29-A — Onglet « Monitoring antenne » (dashboard, page 1er
+   niveau) : CARTES STATION × MACHINE + BANDEAUX D'ÉTAT PROÉMINENTS.
+   Remplace les onglets de station du lot 2026.12.28-A (éléments retirés
+   d'index.html) et la page séparée « lecteur V3 » (hors dashboard).
+   États du bandeau : EN LECTURE / SERVICE ARRÊTÉ / MONITORING ARRÊTÉ
+   (stopped) / MACHINE INJOIGNABLE (confirmé) / VÉRIFICATION (transitoire) /
+   BASCULE EN COURS (action). Thème clair + thème sombre.
+   ═════════════════════════════════════════════════════════════════════════ */
+.mon-card .card-body { padding: .9rem 1rem; }
+.mon-titre { font-weight: 600; }
 
-#player_streams_tabs .nav-link { color: #495057; }
-#player_streams_tabs .nav-link.active {
-    font-weight: 700;
-    box-shadow: inset 0 -3px 0 #0d6efd;
+.mon-banner {
+    border-radius: .5rem;
+    padding: .65rem 1rem;
+    margin-bottom: .6rem;
+    border: 1px solid transparent;
+    border-left-width: 6px;
 }
-#player_streams_tabs .badge.tabhost { font-weight: 600; }
+.mon-banner-titre {
+    font-size: 1.3rem;
+    font-weight: 800;
+    letter-spacing: .05em;
+    line-height: 1.15;
+}
+.mon-banner-sous {
+    font-size: .85rem;
+    opacity: .92;
+    margin-top: .15rem;
+}
+
+/* — Thème clair — */
+.mon-banner.etat-lecture         { background: #d1fae5; color: #14532d; border-color: #22c55e; }
+.mon-banner.etat-service-arrete  { background: #fee2e2; color: #7f1d1d; border-color: #ef4444; }
+.mon-banner.etat-stopped        { background: #fef3c7; color: #78350f; border-color: #f59e0b; }
+.mon-banner.etat-injoignable    { background: #7f1d1d; color: #fecaca; border-color: #dc2626; }
+.mon-banner.etat-verification   { background: #e2e8f0; color: #334155; border-color: #94a3b8; }
+.mon-banner.etat-action         { background: #dbeafe; color: #1e3a8a; border-color: #3b82f6; }
+
+@keyframes monPulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .68; }
+}
+/* Les états transitoires « respirent » : la carte vit sans clignoter */
+.mon-banner.etat-verification,
+.mon-banner.etat-action,
+.mon-badge-ssh.etat-verification {
+    animation: monPulse 1.6s ease-in-out infinite;
+}
+.mon-banner.etat-action { animation-duration: 1.2s; }
+
+/* — Badge SSH (en-tête de carte : état de la MACHINE assignée) — */
+.mon-badge-ssh { font-size: .72em; font-weight: 600; }
+.mon-badge-ssh.etat-ok          { background: #198754; color: #fff; }
+.mon-badge-ssh.etat-lent        { background: #ffc107; color: #212529; }
+.mon-badge-ssh.etat-inconnu     { background: #6c757d; color: #fff; }
+.mon-badge-ssh.etat-verification{ background: #94a3b8; color: #0f172a; }
+.mon-badge-ssh.etat-injoignable { background: #dc3545; color: #fff; }
+
+/* — Thème sombre — */
+body.airvs-theme-dark .mon-banner.etat-lecture         { background: #14532d; color: #d1fae5; }
+body.airvs-theme-dark .mon-banner.etat-service-arrete  { background: #7f1d1d; color: #fecaca; }
+body.airvs-theme-dark .mon-banner.etat-stopped         { background: #78350f; color: #fef3c7; }
+body.airvs-theme-dark .mon-banner.etat-injoignable     { background: #450a0a; color: #fecaca; border-color: #b91c1c; }
+body.airvs-theme-dark .mon-banner.etat-verification    { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+body.airvs-theme-dark .mon-banner.etat-action          { background: #1e3a8a; color: #dbeafe; border-color: #3b82f6; }
+
+/* Les boutons d'action d'une carte restent visibles même réduits */
+.mon-card .btn-sm { font-size: .85em; }

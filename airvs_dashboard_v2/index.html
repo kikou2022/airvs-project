@@ -697,6 +697,16 @@
             </button>
         </li>
 
+        <!-- Lot 2026.12.29-A — Monitoring antenne : page de 1er niveau du
+             dashboard (fini la page séparée « lecteur V3 » qui sortait du
+             dashboard — retour exploitant 28-29/12) -->
+        <li>
+            <button class="sb-link" id="nav-monitoring-tab"
+                    data-target="#nav-monitoring" type="button">
+                📡 Monitoring antenne
+            </button>
+        </li>
+
         <li class="sb-section-label">Bibliothèque</li>
 
         <li>
@@ -740,7 +750,6 @@
                 <li><button class="sb-link" type="button" data-scroll="maintenance-card-sync-azura" data-parent="#nav-maintenance">🔄 Sync AzuraCast</button></li>
                 <li><button class="sb-link" type="button" data-scroll="maintenance-card-synchro-diffusion" data-parent="#nav-maintenance">🎚️ Synchro diffusion (T2)</button></li>
                 <li><button class="sb-link" type="button" data-scroll="maintenance-card-sync-mp3" data-parent="#nav-maintenance">🎵 Sync MP3 / ID3</button></li>
-                <li><button class="sb-link" type="button" data-scroll="maintenance-card-player" data-parent="#nav-maintenance">📡 Monitoring & Player</button></li>
                 <li class="sb-divider"></li>
                 <li><button class="sb-link" type="button" data-scroll="maintenance-card-purge" data-parent="#nav-maintenance">🗑️ Purge SQL</button></li>
             </ul>
@@ -5055,6 +5064,264 @@
             </div>
 
         <!-- ════════════════════════════════════ -->
+        <!-- MONITORING ANTENNE (V4 — lot 2026.12.29-A) -->
+        <!-- Le lecteur EST le dashboard : page de 1er niveau, mêmes sidebar,
+             thème et navigation. Deux cartes STATION × MACHINE avec bandeau
+             d'état proéminent. Aucun SSH déclenché par le navigateur : la
+             sonde du backend alimente un cache (réponse instantanée). -->
+        <!-- ════════════════════════════════════ -->
+            <div class="tab-pane fade" id="nav-monitoring" role="tabpanel"
+                 aria-labelledby="nav-monitoring-tab">
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                    <h4 class="mb-0">📡 Monitoring antenne</h4>
+                    <div class="small text-muted">
+                        Sonde auto · réponse instantanée (cache) ·
+                        état rafraîchi toutes les ~10 s —
+                        <span id="mon_sonde_info">démarrage…</span>
+                    </div>
+                </div>
+
+                <!-- Lot 2026.12.29-A : bandeau si le dashboard lui-même ne répond plus
+                     (distinct d'une machine injoignable : ici c'est le serveur .39) -->
+                <div id="mon_connexion_perdue" class="alert alert-danger py-2 mb-2" role="alert" style="display:none;">
+                    ⚠ Connexion au dashboard interrompue — nouvelle tentative automatique…
+                    <span id="mon_connexion_tentative" class="fw-bold"></span>
+                </div>
+
+                <!-- Messages du panneau monitoring (bascules, volume, actions) -->
+                <div id="monitoring_message" class="alert alert-dismissible fade show mb-2" role="alert"
+                     style="display:none; padding:.5rem .75rem; font-size:.85em;">
+                    <span id="monitoring_message_text"></span>
+                    <button type="button" class="btn-close" style="font-size:.6em;"
+                            onclick="document.getElementById('monitoring_message').style.display='none';"></button>
+                </div>
+
+                <!-- ═══ LES DEUX CARTES STATION × MACHINE ═══ -->
+                <div class="row g-3" id="mon_cards_row">
+                    <div class="col-lg-6">
+                        <div class="card dashboard-card mon-card" id="mon-card-stream12" style="border-left: 5px solid #1DB954;">
+                            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                <span class="fw-bold">🎧 STATION 7 <span class="badge" style="background:#1DB954;">stream12</span></span>
+                                <span class="d-flex align-items-center gap-1">
+                                    <span class="badge mon-badge-ssh etat-verification" id="mon_ssh-stream12" title="État SSH de la machine assignée">SSH …</span>
+                                    <span class="badge text-bg-dark" id="mon_machine-stream12">machine …</span>
+                                </span>
+                            </div>
+                            <div class="card-body">
+                                <!-- Bandeau d'état PROÉMINENT (lot 2026.12.29-A) -->
+                                <div class="mon-banner etat-verification" id="mon_banner-stream12" role="status">
+                                    <div class="mon-banner-titre" id="mon_banner_titre-stream12">VÉRIFICATION EN COURS…</div>
+                                    <div class="mon-banner-sous" id="mon_banner_sous-stream12">Première sonde en cours (≤ 15 s)</div>
+                                </div>
+                                <div class="small mon-titre mb-1" id="mon_titre-stream12">🎵 Titre en cours : —</div>
+                                <div class="small text-muted mon-infos mb-2" id="mon_infos-stream12">—</div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <button class="btn btn-sm btn-outline-success" data-mon-action="start" data-mon-stream="stream12">▶ Démarrer</button>
+                                    <button class="btn btn-sm btn-outline-danger" data-mon-action="stop" data-mon-stream="stream12">⏹ Arrêter</button>
+                                    <button class="btn btn-sm btn-outline-secondary" data-mon-action="restart" data-mon-stream="stream12">🔄 Relancer</button>
+                                    <button class="btn btn-sm btn-outline-info" data-mon-action="journal" data-mon-stream="stream12">📄 Journal</button>
+                                </div>
+                                <div class="input-group input-group-sm mt-2" style="max-width: 340px;">
+                                    <span class="input-group-text">🔊 Volume</span>
+                                    <input type="range" class="form-range" id="mon_volume-stream12" min="0" max="100" value="0" disabled>
+                                    <span class="input-group-text" id="mon_volume_label-stream12" style="min-width: 52px; text-align: center;">—</span>
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                    <span class="small text-muted">Monitoring par :</span>
+                                    <select class="form-select form-select-sm" id="mon_host-stream12" style="width:auto; min-width:130px;">
+                                        <option value="">chargement…</option>
+                                    </select>
+                                    <small class="text-muted" id="mon_host_note-stream12"></small>
+                                </div>
+                                <div id="mon_progress-stream12" class="mt-2" style="display:none;">
+                                    <div class="progress" style="height:8px;">
+                                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-info" style="width:100%"></div>
+                                    </div>
+                                    <div class="small text-muted mt-1" id="mon_progress_steps-stream12"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card dashboard-card mon-card" id="mon-card-stream6" style="border-left: 5px solid #3498DB;">
+                            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                <span class="fw-bold">🎧 STATION 6 <span class="badge" style="background:#3498DB;">stream6</span></span>
+                                <span class="d-flex align-items-center gap-1">
+                                    <span class="badge mon-badge-ssh etat-verification" id="mon_ssh-stream6" title="État SSH de la machine assignée">SSH …</span>
+                                    <span class="badge text-bg-dark" id="mon_machine-stream6">machine …</span>
+                                </span>
+                            </div>
+                            <div class="card-body">
+                                <!-- Bandeau d'état PROÉMINENT (lot 2026.12.29-A) -->
+                                <div class="mon-banner etat-verification" id="mon_banner-stream6" role="status">
+                                    <div class="mon-banner-titre" id="mon_banner_titre-stream6">VÉRIFICATION EN COURS…</div>
+                                    <div class="mon-banner-sous" id="mon_banner_sous-stream6">Première sonde en cours (≤ 15 s)</div>
+                                </div>
+                                <div class="small mon-titre mb-1" id="mon_titre-stream6">🎵 Titre en cours : —</div>
+                                <div class="small text-muted mon-infos mb-2" id="mon_infos-stream6">—</div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <button class="btn btn-sm btn-outline-success" data-mon-action="start" data-mon-stream="stream6">▶ Démarrer</button>
+                                    <button class="btn btn-sm btn-outline-danger" data-mon-action="stop" data-mon-stream="stream6">⏹ Arrêter</button>
+                                    <button class="btn btn-sm btn-outline-secondary" data-mon-action="restart" data-mon-stream="stream6">🔄 Relancer</button>
+                                    <button class="btn btn-sm btn-outline-info" data-mon-action="journal" data-mon-stream="stream6">📄 Journal</button>
+                                </div>
+                                <div class="input-group input-group-sm mt-2" style="max-width: 340px;">
+                                    <span class="input-group-text">🔊 Volume</span>
+                                    <input type="range" class="form-range" id="mon_volume-stream6" min="0" max="100" value="0" disabled>
+                                    <span class="input-group-text" id="mon_volume_label-stream6" style="min-width: 52px; text-align: center;">—</span>
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                    <span class="small text-muted">Monitoring par :</span>
+                                    <select class="form-select form-select-sm" id="mon_host-stream6" style="width:auto; min-width:130px;">
+                                        <option value="">chargement…</option>
+                                    </select>
+                                    <small class="text-muted" id="mon_host_note-stream6"></small>
+                                </div>
+                                <div id="mon_progress-stream6" class="mt-2" style="display:none;">
+                                    <div class="progress" style="height:8px;">
+                                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-info" style="width:100%"></div>
+                                    </div>
+                                    <div class="small text-muted mt-1" id="mon_progress_steps-stream6"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ═══ OUTILS DU PONT (station choisie par les boutons Station 7 / Station 6) ═══ -->
+                <div class="card dashboard-card mt-3" id="mon_tools_card">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span>🎛️ Outils du pont — <span id="mon_tools_station" class="fw-bold">Station 7 (stream12)</span></span>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Station des outils du pont">
+                                <button type="button" class="btn btn-outline-primary active" data-mon-tools="stream12">Station 7</button>
+                                <button type="button" class="btn btn-outline-primary" data-mon-tools="stream6">Station 6</button>
+                            </div>
+                            <button class="btn btn-sm btn-outline-secondary" id="btn_player_journal_refresh" title="Rafraîchir le journal du player">🔄 Journal</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="row mb-3">
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">📻 Flux Icecast :</label>
+                                <select class="form-select form-select-sm" id="flux_select">
+                                    <option value="">-- Charger --</option>
+                                </select>
+                                <button class="btn btn-sm btn-outline-info w-100 mt-1" id="btn_flux_switch" disabled>
+                                    🔄 Changer de flux
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary w-100 mt-1" id="btn_flux_add"
+                                        data-bs-toggle="collapse" data-bs-target="#flux_add_form">
+                                    ➕ Ajouter un flux
+                                </button>
+                                <button class="btn btn-sm btn-outline-warning w-100 mt-1" id="btn_flux_cors_check" title="Vérifier le CORS Icecast">
+                                    🔒 Vérifier CORS
+                                </button>
+                                <div class="d-flex gap-1 mt-1">
+                                    <button class="btn btn-sm btn-outline-primary flex-grow-1" id="btn_flux_validate_remote" title="Valider le JSON sur Debian 3">
+                                        ✓ Valider
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-success flex-grow-1" id="btn_flux_sync_remote" title="Synchroniser le JSON local vers Debian 3 + redémarrer">
+                                        ⇄ Sync
+                                    </button>
+                                </div>
+                                <div class="collapse mt-1" id="flux_add_form">
+                                    <div class="p-2 bg-light rounded border">
+                                        <input type="text" class="form-control form-control-sm mb-1" id="flux_add_id"
+                                               placeholder="ID (ex: stream12)">
+                                        <input type="text" class="form-control form-control-sm mb-1" id="flux_add_nom"
+                                               placeholder="Nom (ex: AIRVS Secondaire)">
+                                        <input type="text" class="form-control form-control-sm mb-1" id="flux_add_url"
+                                               placeholder="URL (ex: https://...stream12)">
+                                        <select class="form-select form-select-sm mb-1" id="flux_add_codec">
+                                            <option value="AAC HE-AAC v2">AAC HE-AAC v2 (AAC+ v2)</option>
+                                            <option value="AAC LC">AAC LC</option>
+                                            <option value="MP3">MP3</option>
+                                            <option value="OGG Vorbis">OGG Vorbis</option>
+                                            <option value="OGG Opus">OGG Opus</option>
+                                            <option value="FLAC">FLAC</option>
+                                        </select>
+                                        <input type="number" class="form-control form-control-sm mb-1" id="flux_add_bitrate"
+                                               placeholder="Bitrate (ex: 48) kbps" min="8" max="3200">
+                                        <input type="text" class="form-control form-control-sm mb-1" id="flux_add_detail"
+                                               placeholder="Détail (ex: libfdk_aac / 44100Hz / Stéréo)">
+                                        <button class="btn btn-success btn-sm w-100" id="btn_flux_add_confirm">
+                                            ✅ Ajouter
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-5">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold text-secondary mb-0">🎛️ Spectre audio :</label>
+                                    <button class="btn btn-sm btn-outline-info" id="btn_spectrum_toggle" title="Activer/Désactiver la visualisation">
+                                        🎧 Écouter
+                                    </button>
+                                </div>
+                                <div class="rounded overflow-hidden border" style="background: #0a0a1a; height: 160px; position: relative;">
+                                    <canvas id="spectrum_canvas" width="500" height="160"
+                                            style="width:100%;height:100%;display:block;"></canvas>
+                                    <div id="spectrum_placeholder" class="position-absolute top-50 start-50 translate-middle text-center"
+                                         style="color:#555; font-size:0.8em;">
+                                        Cliquez sur 🎧 Écouter pour visualiser le spectre
+                                    </div>
+                                </div>
+                                <audio id="spectrum_audio" style="display:none;"></audio>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold text-secondary mb-0">Journal du player :</label>
+                                </div>
+                                <div class="terminal-box" id="terminal_player_journal" style="height: 160px;">
+                                    En attente...
+                                </div>
+                            </div>
+                        </div>
+
+                        <hr>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold text-secondary mb-0">📂 Archives M3U :</label>
+                                    <button class="btn btn-sm btn-outline-secondary" id="btn_archives_refresh"
+                                            title="Rafraîchir la liste des archives">🔄</button>
+                                </div>
+                                <select class="form-select form-select-sm mb-2" id="archive_date_select">
+                                    <option value="">-- Charger la liste --</option>
+                                </select>
+                                <div class="terminal-box" id="flux_archive_content" style="height: 250px;">Sélectionnez une date...</div>
+                                <div class="d-flex justify-content-between align-items-center mt-2">
+                                    <small class="text-muted" id="flux_archive_count">0 titres</small>
+                                    <div class="d-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btn_export_archive_today" title="Télécharger l'archive M3U du jour">
+                                            📥 Archive du jour .m3u
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-secondary">⚡ Flux actif (RadioDJ) :</label>
+                                <div class="terminal-box warning" id="flux_actif_content"
+                                     style="height: 250px;">Chargement...</div>
+                                <div class="d-flex justify-content-between align-items-center mt-2">
+                                    <small class="text-muted" id="flux_actif_count">
+                                        0 titres dans la file RadioDJ
+                                    </small>
+                                    <a href="/export_flux_actif"
+                                       class="btn btn-sm btn-outline-warning">
+                                        📡 Flux actif .m3u
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        <!-- ════════════════════════════════════ -->
         <!-- MAINTENANCE                    -->
         <!-- ════════════════════════════════════ -->
             <div class="tab-pane fade" id="nav-maintenance" role="tabpanel"
@@ -5493,223 +5760,6 @@
                     </div>
                 </div>
     
-                <!-- Carte : Monitoring antenne (Player) -->
-                <div class="card dashboard-card accent-radio mt-3" id="maintenance-card-player">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span>📡 Monitoring antenne (Player)</span>
-                        <div class="d-flex gap-1">
-                            <button class="btn btn-sm btn-outline-success" id="btn_player_start" title="Démarrer le service">
-                                ▶ Démarrer
-                            </button>
-                            <button class="btn btn-sm btn-outline-warning" id="btn_player_stop" title="Arrêter le service">
-                                ⏹ Arrêter
-                            </button>
-                            <button class="btn btn-sm btn-outline-light" id="btn_player_restart" title="Redémarrer le service">
-                                🔄 Relancer
-                            </button>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <!-- Phase 1 multi-stations (2026-10-29) : tabs pour sélectionner le stream -->
-                        <!-- Lot 2026.12.28-A : état temps réel de CHAQUE station dans son onglet :
-                             point vert = service actif · jaune = arrêté (assignment « stopped »)
-                             · rouge = machine injoignable · gris = inconnu. L'hôte assigné est
-                             affiché dans l'onglet — on sait ce qui tourne où SANS cliquer. -->
-                        <ul class="nav nav-tabs nav-fill mb-2" id="player_streams_tabs">
-                            <li class="nav-item">
-                                <a class="nav-link active" data-stream="stream12" href="#" style="font-size:0.85em">
-                                    <span class="player-tab-dot etat-inconnu" id="tabdot-stream12"
-                                          title="État du service monitoring de cette station"></span>
-                                    Station 7 <span class="badge bg-success ms-1">stream12</span>
-                                    <span class="badge text-bg-light ms-1 tabhost" id="tabhost-stream12"
-                                          style="font-size:0.72em;">chargement…</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" data-stream="stream6" href="#" style="font-size:0.85em">
-                                    <span class="player-tab-dot etat-inconnu" id="tabdot-stream6"
-                                          title="État du service monitoring de cette station"></span>
-                                    Station 6 <span class="badge bg-primary ms-1">stream6</span>
-                                    <span class="badge text-bg-light ms-1 tabhost" id="tabhost-stream6"
-                                          style="font-size:0.72em;">chargement…</span>
-                                </a>
-                            </li>
-                        </ul>
-                        <!-- Lot 2026.12.28-A : bandeau « Affiché » — lève l'ambiguïté entre l'onglet
-                             sélectionné et les informations affichées en dessous -->
-                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small" id="monitoring_displayed_banner">
-                            <span class="badge text-bg-dark">Affiché</span>
-                            <strong id="monitoring_displayed_stream">Station 7 (stream12)</strong>
-                            <span class="text-muted">· monitoring par</span>
-                            <strong id="monitoring_displayed_host">…</strong>
-                            <span class="badge text-bg-secondary" id="monitoring_displayed_state">…</span>
-                        </div>
-                        <!-- Lot 2026.12.28-A : progression d'une bascule d'hôte (étapes + chrono) —
-                             remplace le dropdown figé sans indication pendant les SSH successifs -->
-                        <div id="monitoring_switch_progress" class="mb-2" style="display:none;">
-                            <div class="progress" style="height: 8px;">
-                                <div id="monitoring_switch_progress_bar" class="progress-bar progress-bar-striped progress-bar-animated bg-info" style="width:100%"></div>
-                            </div>
-                            <div class="small text-muted mt-1" id="monitoring_switch_steps"></div>
-                        </div>
-                        <!-- Lot 2026.12.28-A : messages du panneau monitoring (remplace les alert()
-                             bloquants — bascules, volume, actions service) -->
-                        <div id="monitoring_message" class="alert alert-dismissible fade show mb-2" role="alert"
-                             style="display:none; padding:.5rem .75rem; font-size:.85em;">
-                            <span id="monitoring_message_text"></span>
-                            <button type="button" class="btn-close" style="font-size:.6em;"
-                                    onclick="document.getElementById('monitoring_message').style.display='none';"></button>
-                        </div>
-                        <!-- Phase 2 (2026-10-29) : dropdown + slider volume pour le monitoring -->
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <div class="input-group input-group-sm" style="width: auto;">
-                                <span class="input-group-text">Volume</span>
-                                <input type="range" class="form-range" id="monitoring_volume_slider" min="0" max="100" value="0" style="width: 120px;" onchange="window._setMonitoringVolume(this.value)">
-                                <span class="input-group-text" id="monitoring_volume_label" style="min-width: 45px; text-align: center;">—</span>
-                            </div>
-                            <div class="input-group input-group-sm" style="width: auto;">
-                                <span class="input-group-text">Monitoring par</span>
-                                <select class="form-select form-select-sm" id="monitoring_host_select" style="width: auto;" onchange="window._switchMonitoringHost(this.value)">
-                                    <option value="">Chargement...</option>
-                                </select>
-                            </div>
-                        </div>
-                        <!-- Status du service + Sélecteur de flux + Visualiseur -->
-                        <div class="row mb-3">
-                            <div class="col-md-3">
-                                <div class="p-3 rounded" id="player_status_card"
-                                     style="background: #f8f9fa; border: 1px solid #dee2e6;">
-                                    <div class="d-flex align-items-center gap-2 mb-2">
-                                        <span id="player_status_dot" style="width:14px;height:14px;border-radius:50%;background:#6c757d;display:inline-block;"></span>
-                                        <strong id="player_status_text">Vérification...</strong>
-                                    </div>
-                                    <div class="small text-muted" id="player_uptime">—</div>
-                                    <div class="mt-2 p-2 bg-white rounded border">
-                                        <div class="small fw-bold text-secondary">🎵 Titre en cours :</div>
-                                        <div id="player_titre_en_cours" class="small text-truncate" style="max-width:100%;">—</div>
-                                    </div>
-                                </div>
-                                <!-- Sélecteur de flux -->
-                                <div class="mt-2">
-                                    <label class="form-label small fw-bold text-secondary mb-1">📻 Flux Icecast :</label>
-                                    <select class="form-select form-select-sm" id="flux_select">
-                                        <option value="">-- Charger --</option>
-                                    </select>
-                                    <button class="btn btn-sm btn-outline-info w-100 mt-1" id="btn_flux_switch" disabled>
-                                        🔄 Changer de flux
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-secondary w-100 mt-1" id="btn_flux_add"
-                                            data-bs-toggle="collapse" data-bs-target="#flux_add_form">
-                                        ➕ Ajouter un flux
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-warning w-100 mt-1" id="btn_flux_cors_check" title="Vérifier le CORS Icecast">
-                                        🔒 Vérifier CORS
-                                    </button>
-                                    <div class="d-flex gap-1 mt-1">
-                                        <button class="btn btn-sm btn-outline-primary flex-grow-1" id="btn_flux_validate_remote" title="Valider le JSON sur Debian 3">
-                                            ✓ Valider
-                                        </button>
-                                        <button class="btn btn-sm btn-outline-success flex-grow-1" id="btn_flux_sync_remote" title="Synchroniser le JSON local vers Debian 3 + redémarrer">
-                                            ⇄ Sync
-                                        </button>
-                                    </div>
-                                    <div class="collapse mt-1" id="flux_add_form">
-                                        <div class="p-2 bg-light rounded border">
-                                            <input type="text" class="form-control form-control-sm mb-1" id="flux_add_id"
-                                                   placeholder="ID (ex: stream12)">
-                                            <input type="text" class="form-control form-control-sm mb-1" id="flux_add_nom"
-                                                   placeholder="Nom (ex: AIRVS Secondaire)">
-                                            <input type="text" class="form-control form-control-sm mb-1" id="flux_add_url"
-                                                   placeholder="URL (ex: https://...stream12)">
-                                            <select class="form-select form-select-sm mb-1" id="flux_add_codec">
-                                                <option value="AAC HE-AAC v2">AAC HE-AAC v2 (AAC+ v2)</option>
-                                                <option value="AAC LC">AAC LC</option>
-                                                <option value="MP3">MP3</option>
-                                                <option value="OGG Vorbis">OGG Vorbis</option>
-                                                <option value="OGG Opus">OGG Opus</option>
-                                                <option value="FLAC">FLAC</option>
-                                            </select>
-                                            <input type="number" class="form-control form-control-sm mb-1" id="flux_add_bitrate"
-                                                   placeholder="Bitrate (ex: 48) kbps" min="8" max="3200">
-                                            <input type="text" class="form-control form-control-sm mb-1" id="flux_add_detail"
-                                                   placeholder="Détail (ex: libfdk_aac / 44100Hz / Stéréo)">
-                                            <button class="btn btn-success btn-sm w-100" id="btn_flux_add_confirm">
-                                                ✅ Ajouter
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-5">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label fw-bold text-secondary mb-0">🎛️ Spectre audio :</label>
-                                    <button class="btn btn-sm btn-outline-info" id="btn_spectrum_toggle" title="Activer/Désactiver la visualisation">
-                                        🎧 Écouter
-                                    </button>
-                                </div>
-                                <div class="rounded overflow-hidden border" style="background: #0a0a1a; height: 160px; position: relative;">
-                                    <canvas id="spectrum_canvas" width="500" height="160"
-                                            style="width:100%;height:100%;display:block;"></canvas>
-                                    <div id="spectrum_placeholder" class="position-absolute top-50 start-50 translate-middle text-center"
-                                         style="color:#555; font-size:0.8em;">
-                                        Cliquez sur 🎧 Écouter pour visualiser le spectre
-                                    </div>
-                                </div>
-                                <audio id="spectrum_audio" style="display:none;"></audio>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label fw-bold text-secondary mb-0">Journal du player :</label>
-                                    <button class="btn btn-sm btn-outline-secondary" id="btn_player_journal_refresh"
-                                            title="Rafraîchir le journal">🔄</button>
-                                </div>
-                                <div class="terminal-box" id="terminal_player_journal" style="height: 160px;">
-                                    En attente...
-                                </div>
-                            </div>
-                        </div>
-    
-                        <hr>
-    
-                        <!-- Archives + Flux actif -->
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label fw-bold text-secondary mb-0">📂 Archives M3U :</label>
-                                    <button class="btn btn-sm btn-outline-secondary" id="btn_archives_refresh"
-                                            title="Rafraîchir la liste des archives">🔄</button>
-                                </div>
-                                <select class="form-select form-select-sm mb-2" id="archive_date_select">
-                                    <option value="">-- Charger la liste --</option>
-                                </select>
-                                <div class="terminal-box" id="flux_archive_content" style="height: 250px;">Sélectionnez une date...</div>
-                                <div class="d-flex justify-content-between align-items-center mt-2">
-                                    <small class="text-muted" id="flux_archive_count">0 titres</small>
-                                    <div class="d-flex gap-1">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btn_export_archive_today" title="Télécharger l'archive M3U du jour">
-                                            📥 Archive du jour .m3u
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label fw-bold text-secondary">⚡ Flux actif (RadioDJ) :</label>
-                                <div class="terminal-box warning" id="flux_actif_content"
-                                     style="height: 250px;">Chargement...</div>
-                                <div class="d-flex justify-content-between align-items-center mt-2">
-                                    <small class="text-muted" id="flux_actif_count">
-                                        0 titres dans la file RadioDJ
-                                    </small>
-                                    <a href="/export_flux_actif"
-                                       class="btn btn-sm btn-outline-warning">
-                                        📡 Flux actif .m3u
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-    
                 <!-- Carte : Purge SQL -->
                 <div class="card dashboard-card mt-3" id="maintenance-card-purge" style="border-left: 5px solid #dc3545;">
                     <div class="card-header d-flex justify-content-between align-items-center" style="background-color: #dc3545; color: white;">
@@ -6062,15 +6112,21 @@
 <!-- SIDEBAR JS (manual navigation — Bootstrap Tab can't cross DOM branches) -->
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
-<script src="/static/js/modules/navigation.js?v=5"></script>
+<script src="/static/js/modules/navigation.js?v=6"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->
 <script src="/static/js/modules/shazam-animateurs.js?v=9"></script>
 <!-- PHASE 3 - Étape 2/5 : shazam-animateurs (appel direct window._onShazamMatchResult / window._onAnimateursMatchResult) -->
 <!-- ══════════════════════════════════════════════════ -->
-<script src="/static/js/modules/pont-player.js?v=3"></script>
-<!-- PHASE 3 - Étape 3/5 : pont-player (player, archives, flux, spectrum, lecteur) — lot 2026.12.27-A : ?v=2 (résilience SSH monitoring) · lot 2026.12.28-A : ?v=3 (onglets temps réel + bascule robuste + volume 1 SSH) -->
+<script src="/static/js/modules/pont-player.js?v=5"></script>
+<!-- Lot 2026.12.29-A : pont-player recentré sur les outils du pont (flux, spectre,
+     archives, journal, lecteur) — l'état monitoring vit dans monitoring-antenne.js.
+     Cache-buster porté à v=5 (bis) : le module est réécrit, or v=3 (lot 28-A)
+     et v=4 (anciens lots 29-A/29-B) ont déjà été servis aux navigateurs. -->
+<script src="/static/js/modules/monitoring-antenne.js?v=1"></script>
+<!-- Lot 2026.12.29-A : monitoring-antenne — 2 cartes station×machine, bandeaux
+     d'état, actions, volume, bascule (polling /api/monitoring/etat en cache) -->
 <script src="/static/js/modules/stats-audience.js?v=1"></script>
 <!-- PHASE 3 - Étape 4/5 : stats-audience (onglet Audience, stats agrégées) -->
 <script src="/static/js/modules/sync-azuracast.js?v=18"></script>

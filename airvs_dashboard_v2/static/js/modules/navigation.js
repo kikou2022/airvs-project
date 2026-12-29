@@ -17,8 +17,12 @@
     // Phase 20.3 : ajout de 'nav-accueil' (vue d'ensemble, onglet par défaut)
     // Phase 21.3 : ajout de 'nav-rotation' (onglet Rotation éditoriale)
     // Lot 2026.12.22-A : ajout de 'nav-sequences' (onglet Séquences)
+    // Lot 2026.12.29-A : ajout de 'nav-monitoring' (Monitoring antenne —
+    //   pane de 1er niveau ; SANS cette entrée le pane ne serait PAS masqué
+    //   en quittant l'onglet)
     var MAIN_PANE_IDS = [
         'nav-accueil',
+        'nav-monitoring',
         'nav-explorateur','nav-pool','nav-atelier','nav-import',
         'nav-couleur','nav-sequences','nav-grille-editoriale','nav-maintenance',
         'nav-audience','nav-piges','nav-rotation','nav-metadonnees'
