@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.12.25-B"  # FEAT 2026.12.25-B : horloge 24 h + thème sombre + garde générateur (md5-skip : cache régénéré si la version du générateur a changé). Précédemment : FEAT 2026.12.22-A : onglet « Séquences » — le worker télécharge l'export Liquidsoap de la station sur le serveur dédié OVH (GET /api/station/{id}/liquidsoap-config/export — lecture pure, aucun paramètre modifié, gel créneaux/séquences/jingles), régénère la grille via airvs_worker/generateur_grille_sequences.py (livré le 22/12, stdlib seule, importé tel quel) et UPSERT html + data_json + meta dans airvs_sequences_cache (nouvelle table, modèle Phase 20.1) ; tâche SEQUENCES_REGEN interactive GF1 + contrôle auto 1x/jour plage 8h-20h avec md5-skip (le bouton dashboard reste le canal principal — décision exploitant du 22/12) ; data_json stocké dès le lot 1 (prépare le rendu natif Bootstrap — option B — sans migration). Historique : FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.12.29-D"  # 29-D : retrait de l'ancien outil Programmation avancee (creneaux et tache PROGRAMMATION_COULEUR). Precedemment : FEAT 2026.12.25-B : horloge 24 h + thème sombre + garde générateur (md5-skip : cache régénéré si la version du générateur a changé). Précédemment : FEAT 2026.12.22-A : onglet « Séquences » — le worker télécharge l'export Liquidsoap de la station sur le serveur dédié OVH (GET /api/station/{id}/liquidsoap-config/export — lecture pure, aucun paramètre modifié, gel créneaux/séquences/jingles), régénère la grille via airvs_worker/generateur_grille_sequences.py (livré le 22/12, stdlib seule, importé tel quel) et UPSERT html + data_json + meta dans airvs_sequences_cache (nouvelle table, modèle Phase 20.1) ; tâche SEQUENCES_REGEN interactive GF1 + contrôle auto 1x/jour plage 8h-20h avec md5-skip (le bouton dashboard reste le canal principal — décision exploitant du 22/12) ; data_json stocké dès le lot 1 (prépare le rendu natif Bootstrap — option B — sans migration). Historique : FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -8084,7 +8084,6 @@ def executer_sync_azura_status(tache_id, parametres):
 PLAGE_TOLERANCE_SEC = 300  # 5 minutes
 
 # Intervalle (en secondes) entre deux vérifications de la grille par main().
-INTERVALLE_VERIFICATION_COULEUR = 60
 INTERVALLE_AUTO_CHECK = 300  # Vérifie auto-check config toutes les 5 min
 INTERVALLE_AUTO_VALIDATION = 300  # Vérifie auto-validation pool toutes les 5 min
 INTERVALLE_SYNC_AZURA_AUTO = 3600  # Vérifie sync auto AzuraCast toutes les heures
@@ -8099,7 +8098,7 @@ TYPES_PRIORITE_HAUTE = (
     'IMPORT_M3U_PLAYLIST', 'IMPORT_M3U_RETRY', 'AZURA_REMOVE_FROM_PLAYLIST',
     'AZURA_REMOVE_FROM_PLAYLIST_BATCH', 'GET_MEDIA_PLAYLISTS',
     'GET_BATCH_MEDIA_PLAYLISTS', 'AZURA_DELETE_MEDIA', 'AZURA_DELETE_MEDIA_BATCH',
-    'PROGRAMMATION_COULEUR', 'IMPORT_SHEETS_COULEUR', 'VALIDATION_POOL_SHEETS',
+    'IMPORT_SHEETS_COULEUR', 'VALIDATION_POOL_SHEETS',
     'BULK_SCHEDULE', 'GRILLE_EDITORIALE_AZURA', 'IMPORT_MASSE', 'SUSPECT_REJECT',
     'SYNC_GRILLE_WEB', 'SHAZAM_SYNC_SHEET', 'SYNC_VPS_SOUMISSIONS',
     'SYNC_VPS_SHAZAM_EXT', 'PIGE_PROMOTE_PODCAST',
@@ -8499,78 +8498,6 @@ def _rendrer_template_playlist(template, creneau, nb_titres):
     return result
 
 
-def _verifier_creneaux_programmation_couleur():
-    """Scanne airvs_grille_couleur pour trouver les créneaux à déclencher MAINTENANT.
-    (Le nom de la fonction garde 'couleur' pour compat historique du wiring interne.)
-    Pour chaque match, insère une tâche PROGRAMMATION_COULEUR dans taches_planifiees
-    et marque dernier_lancement = NOW() pour éviter un double déclenchement."""
-    try:
-        db = pymysql.connect(**DB_CONFIG)
-        cursor = db.cursor(pymysql.cursors.DictCursor)
-
-        # Conversion MySQL DAYOFWEEK (1=Sun..7=Sat) vers notre convention (1=Mon..7=Sun)
-        cursor.execute("SELECT DAYOFWEEK(NOW()) AS mysql_dow")
-        row = cursor.fetchone()
-        mysql_dow = row['mysql_dow'] if row else 1
-        our_dow = ((mysql_dow + 5) % 7) + 1  # mysql=1(Sun)→our=7, mysql=2(Mon)→our=1, ...
-
-        # Requête de sélection des créneaux à déclencher :
-        # - actif=1
-        # - dry_run=0  (les créneaux en dry_run ne se déclenchent jamais automatiquement)
-        # - Pas déjà lancé aujourd'hui
-        # - Dans la plage horaire autorisée
-        # - Heure du créneau à moins de PLAGE_TOLERANCE_SEC de NOW()
-        # - Soit jour_semaine=0 ou = our_dow (récurrence), soit événementiel dans la plage de dates
-        cursor.execute("""
-            SELECT id, heure, jour_semaine, type_couleur, valeur_couleur
-            FROM airvs_grille_couleur
-            WHERE actif = 1
-              AND dry_run = 0
-              AND (dernier_lancement IS NULL OR DATE(dernier_lancement) < CURDATE())
-              AND TIME(NOW()) BETWEEN plage_h_debut AND plage_h_fin
-              AND ABS(TIME_TO_SEC(TIMEDIFF(heure, CURTIME()))) < %s
-              AND (
-                (jour_semaine IS NULL)
-                OR (jour_semaine = 0)
-                OR (jour_semaine = %s)
-                OR (
-                  date_debut IS NOT NULL
-                  AND date_debut <= CURDATE()
-                  AND (date_fin IS NULL OR date_fin >= CURDATE())
-                )
-              )
-        """, (PLAGE_TOLERANCE_SEC, our_dow))
-        creneaux = cursor.fetchall()
-
-        if creneaux:
-            print(f"[ProgrammationAvancée] {len(creneaux)} créneau(x) à déclencher")
-
-        for c in creneaux:
-            params = {
-                "grille_id": c['id'],
-                "force_dry_run": False,
-                "force": False
-            }
-            cursor.execute(
-                "INSERT INTO taches_planifiees (type_action, statut, parametres, date_creation) "
-                "VALUES ('PROGRAMMATION_COULEUR', 'en_attente', %s, NOW())",
-                (json.dumps(params),)
-            )
-            # Marquer dernier_lancement immédiatement pour éviter un double déclenchement
-            # au prochain cycle (la tâche elle-même peut prendre du temps à se traiter).
-            cursor.execute(
-                "UPDATE airvs_grille_couleur SET dernier_lancement = NOW() WHERE id = %s",
-                (c['id'],)
-            )
-            print(f"[ProgrammationAvancée] Créneau #{c['id']} "
-                  f"({c['type_couleur']}={c['valeur_couleur']} @{c['heure']}) "
-                  f"→ tâche insérée")
-
-        db.commit()
-        cursor.close()
-        db.close()
-    except Exception as e:
-        print(f"[ProgrammationAvancée] Erreur vérification: {e}")
 
 
 def _construire_requete_couleur(type_couleur, valeur_couleur, titres_ids):
@@ -8649,405 +8576,6 @@ def _construire_requete_couleur(type_couleur, valeur_couleur, titres_ids):
     raise ValueError(f"type_couleur invalide: {type_couleur!r}")
 
 
-def executer_programmation_couleur(tache_id, parametres):
-    """
-    Exécute un créneau de programmation avancée :
-    1. Charge le créneau depuis airvs_grille_couleur
-    2. Sélectionne nb_titres titres aléatoirement (avec anti-répétition)
-    3. Si dry_run → log seulement, pas de push, pas d'historique
-    4. Sinon :
-       a. Copie SFTP des titres non-IN_AZURACAST (via executer_copie)
-       b. Applique le mode_playlist :
-          - ajouter_existantes → import_m3u dans chaque playlist existante
-          - creer_nouvelle → create_playlist + import_m3u
-          - remplacer → delete_playlist + create_playlist + import_m3u (par playlist)
-       c. Historise dans airvs_historique_couleur
-       d. Met à jour airvs_grille_couleur.dernier_lancement = NOW()
-
-    Parametres :
-      - grille_id (int) : ID du créneau dans airvs_grille_couleur
-      - force_dry_run (bool) : si True, force le mode simulation même si dry_run=0
-      - force (bool) : si True, ignore la vérification de dernier_lancement
-    """
-    grille_id = parametres.get('grille_id')
-    force_dry_run = bool(parametres.get('force_dry_run', False))
-    force = bool(parametres.get('force', False))
-
-    if not grille_id:
-        logger(tache_id, "ERREUR: paramètre grille_id manquant")
-        logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (ERREUR) ===")
-        return
-
-    # ── 1. Charger le créneau ──
-    try:
-        db = pymysql.connect(**DB_CONFIG)
-        cursor = db.cursor(pymysql.cursors.DictCursor)
-        cursor.execute("SELECT * FROM airvs_grille_couleur WHERE id = %s", (grille_id,))
-        creneau = cursor.fetchone()
-        cursor.close()
-        db.close()
-    except Exception as e:
-        logger(tache_id, f"ERREUR DB (chargement créneau): {e}")
-        logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (ERREUR) ===")
-        return
-
-    if not creneau:
-        logger(tache_id, f"ERREUR: Créneau #{grille_id} introuvable")
-        logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (ERREUR) ===")
-        return
-
-    # Extraire les champs
-    type_couleur = creneau['type_couleur']
-    valeur_couleur = creneau['valeur_couleur']
-    nb_titres_voulu = int(creneau['nb_titres'])
-    anti_rep_jours = int(creneau['anti_repetition_jours'])
-    mode_playlist = creneau['mode_playlist']
-    station_id = int(creneau['station_id']) if creneau['station_id'] else 7
-    dossier_cible = creneau['dossier_cible'] or 'imports_push'
-    is_dry_run = bool(creneau['dry_run']) or force_dry_run
-
-    # playlist_ids (JSON)
-    playlist_ids = creneau.get('playlist_ids')
-    if isinstance(playlist_ids, str):
-        try:
-            playlist_ids = json.loads(playlist_ids)
-        except (json.JSONDecodeError, TypeError):
-            playlist_ids = []
-    if not isinstance(playlist_ids, list):
-        playlist_ids = []
-    # Convertir en int
-    playlist_ids = [int(p) for p in playlist_ids if p]
-
-    # titres_ids (JSON) — pour type_couleur=titre
-    titres_ids = creneau.get('titres_ids')
-    if isinstance(titres_ids, str):
-        try:
-            titres_ids = json.loads(titres_ids)
-        except (json.JSONDecodeError, TypeError):
-            titres_ids = []
-    if not isinstance(titres_ids, list):
-        titres_ids = []
-    titres_ids = [int(t) for t in titres_ids if t]
-
-    nom_template = creneau.get('nom_nouvelle_playlist') or ''
-
-    logger(tache_id, "════════════════════════════════════════════")
-    logger(tache_id, f"🎨 PROGRAMMATION AVANCÉE #{grille_id}")
-    logger(tache_id, "════════════════════════════════════════════")
-    logger(tache_id, f"  Heure            : {creneau['heure']}")
-    logger(tache_id, f"  Station cible    : {station_id}")
-    logger(tache_id, f"  Type             : {type_couleur}")
-    logger(tache_id, f"  Valeur           : {valeur_couleur}")
-    if type_couleur == 'titre':
-        logger(tache_id, f"  Titres IDs       : {len(titres_ids)} titre(s) explicite(s)")
-    logger(tache_id, f"  Titres voulus    : {nb_titres_voulu}")
-    logger(tache_id, f"  Mode playlist    : {mode_playlist}")
-    if mode_playlist == 'ajouter_existantes':
-        logger(tache_id, f"  Playlists cibles : {playlist_ids}")
-    elif mode_playlist == 'creer_nouvelle':
-        logger(tache_id, f"  Template nom     : {nom_template}")
-    elif mode_playlist == 'remplacer':
-        logger(tache_id, f"  Playlists à remplacer : {playlist_ids}")
-    logger(tache_id, f"  Anti-répétition  : {anti_rep_jours} jours")
-    logger(tache_id, f"  Dossier cible    : {dossier_cible}")
-    logger(tache_id, f"  DRY-RUN          : {'OUI (simulation)' if is_dry_run else 'NON (push réel)'}")
-
-    # ── 2. Sélection SQL des titres ──
-    try:
-        db = pymysql.connect(**DB_CONFIG)
-        cursor = db.cursor(pymysql.cursors.DictCursor)
-
-        # Construction de la requête via le helper partagé (gère les JOIN sur
-        # genre / subcategory / category — sinon "Unknown column 'subcategory'" etc.)
-        try:
-            sql_sel, sql_cnt, params_sel, params_cnt, is_titre_mode = _construire_requete_couleur(
-                type_couleur, valeur_couleur, titres_ids
-            )
-        except ValueError as ve:
-            logger(tache_id, f"ERREUR: {ve} — abandon")
-            logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (ERREUR) ===")
-            cursor.close()
-            db.close()
-            return
-
-        sql = sql_sel
-        params = list(params_sel)
-
-        if is_titre_mode:
-            pool_total = len(titres_ids)
-            logger(tache_id, f"  Pool total       : {pool_total} titre(s) explicite(s)")
-        else:
-            cursor.execute(sql_cnt, tuple(params_cnt))
-            pool_total = cursor.fetchone()['total']
-            if type_couleur == 'keyword':
-                logger(tache_id, f"  Pool total       : {pool_total} titre(s) correspondent au mot-clé")
-            else:
-                logger(tache_id, f"  Pool total       : {pool_total} titre(s) correspondant au critère "
-                                 f"({type_couleur}='{valeur_couleur}')")
-
-        if not is_dry_run:
-            # Anti-répétition active uniquement en mode push réel
-            cursor.execute(
-                "SELECT DISTINCT song_id FROM airvs_historique_couleur "
-                "WHERE date_lancement > NOW() - INTERVAL %s DAY",
-                (anti_rep_jours,)
-            )
-            exclus = [r['song_id'] for r in cursor.fetchall()]
-            if exclus:
-                placeholders = ','.join(['%s'] * len(exclus))
-                sql += f" AND s.ID NOT IN ({placeholders})"
-                params.extend(exclus)
-                logger(tache_id, f"  Titres exclus (anti-répétition) : {len(exclus)}")
-
-        # Si type=titre, on garde l'ordre (pas de RAND(), pas de LIMIT)
-        if is_titre_mode:
-            sql += " ORDER BY s.artist, s.title"
-        else:
-            sql += " ORDER BY RAND() LIMIT %s"
-            params.append(nb_titres_voulu)
-        cursor.execute(sql, tuple(params))
-        titres = cursor.fetchall()
-        cursor.close()
-        db.close()
-
-        logger(tache_id, f"  Titres sélectionnés : {len(titres)}"
-                         + (f" / {nb_titres_voulu}" if not is_titre_mode else ""))
-
-        if not is_titre_mode and len(titres) < nb_titres_voulu:
-            logger(tache_id, f"  ⚠ Pool insuffisant — seulement {len(titres)} titre(s) disponible(s) "
-                             f"(demandé: {nb_titres_voulu}). "
-                             f"Considérez réduire anti_repetition_jours ou élargir le critère.")
-
-        if not titres:
-            logger(tache_id, "  Aucun titre trouvé — abandon")
-            logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (VIDE) ===")
-            return
-
-        # Marquer IN_AZURACAST pour chaque titre
-        for t in titres:
-            t['in_azura'] = (is_in_azuracast(t.get('comments', '')))
-
-        # Afficher la sélection dans le log
-        logger(tache_id, "  ── Sélection ──")
-        for i, t in enumerate(titres, 1):
-            badge = "✓" if t['in_azura'] else "📡"
-            annee = f" [{t.get('year') or '?'}]" if t.get('year') else ""
-            logger(tache_id, f"  {i:2d}. {badge} {t['artist']} — {t['title']}{annee}")
-
-    except Exception as e:
-        logger(tache_id, f"ERREUR DB (sélection titres): {e}")
-        logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (ERREUR) ===")
-        return
-
-    # ── 3. Si dry_run, on s'arrête là ──
-    if is_dry_run:
-        logger(tache_id, "  ✋ MODE DRY-RUN — Aucun push effectué")
-        logger(tache_id, "  Pour activer le push réel : éditez le créneau et désactivez dry_run")
-        logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE (DRY-RUN) ===")
-        return
-
-    # ── 4. Push réel ──
-    # Séparer les fichiers à copier des fichiers déjà dans AzuraCast
-    fichiers_a_copier = []
-    fichiers_deja_azura = []
-    for t in titres:
-        entry = {
-            'path': t['path'],
-            'artist': t['artist'],
-            'title': t['title']
-        }
-        if t['in_azura']:
-            fichiers_deja_azura.append(entry)
-        else:
-            fichiers_a_copier.append(entry)
-
-    logger(tache_id, f"  ── Bilan pré-push ──")
-    logger(tache_id, f"  → {len(fichiers_a_copier)} fichier(s) à copier par SFTP (non-IN_AZURACAST)")
-    logger(tache_id, f"  → {len(fichiers_deja_azura)} fichier(s) déjà dans AzuraCast (skip copie)")
-    if fichiers_a_copier:
-        # Lister les 5 premiers fichiers à copier pour visibilité
-        for i, f in enumerate(fichiers_a_copier[:5], 1):
-            logger(tache_id, f"    {i}. {f['artist']} — {f['title']}")
-        if len(fichiers_a_copier) > 5:
-            logger(tache_id, f"    ... et {len(fichiers_a_copier) - 5} autre(s)")
-
-    # Étape A : Copie SFTP (uniquement si au moins 1 fichier à copier)
-    if fichiers_a_copier:
-        # IMPORTANT : executer_copie() requiert 'destination' (le root SSHFS AzuraCast).
-        # Sans cette clé, os.path.join(None, dossier_nom) lève un TypeError obscur
-        # ("expected str, bytes or os.PathLike object, not NoneType").
-        # On utilise AZURA_SSHFS_ROOT comme racine, et dossier_cible comme sous-dossier.
-        params_copie = {
-            'destination': AZURA_SSHFS_ROOT,
-            'fichiers': fichiers_a_copier,
-            'dossier_nom': dossier_cible,
-            'ajouter_sous_dossier_date': False,
-            'station_id': station_id
-        }
-        logger(tache_id, f"  ── Étape 1/2 : Copie SFTP de {len(fichiers_a_copier)} fichier(s) → '{dossier_cible}' ──")
-        try:
-            # Appel direct de executer_copie avec le MÊME tache_id pour un log unifié
-            executer_copie(tache_id, params_copie)
-            logger(tache_id, f"  ✓ Étape 1/2 terminée — copie SFTP OK")
-        except Exception as e:
-            logger(tache_id, f"  ⚠ Erreur lors de la copie SFTP : {e}")
-            logger(tache_id, "  → On continue quand même avec les fichiers déjà dans AzuraCast")
-    else:
-        logger(tache_id, "  ── Étape 1/2 : Aucune copie SFTP nécessaire (tous déjà IN_AZURACAST) ──")
-
-    # Étape B : Opération(s) sur les playlists
-    # Préparer la liste de TOUS les fichiers (copiés + déjà AzuraCast) pour l'étape playlist
-    tous_fichiers = []
-    for f in fichiers_a_copier:
-        f_copy = dict(f)
-        f_copy['in_azura'] = False
-        tous_fichiers.append(f_copy)
-    for f in fichiers_deja_azura:
-        f_copy = dict(f)
-        f_copy['in_azura'] = True
-        tous_fichiers.append(f_copy)
-
-    if not tous_fichiers:
-        logger(tache_id, "  ⚠ Aucun fichier à traiter — étape playlist ignorée")
-    else:
-        logger(tache_id, f"  ── Étape 2/2 : Opération playlist (mode={mode_playlist}, {len(tous_fichiers)} fichier(s)) ──")
-
-        if mode_playlist == 'ajouter_existantes':
-            if not playlist_ids:
-                logger(tache_id, "  ⚠ Aucune playlist cible définie — étape playlist ignorée")
-            else:
-                for pl_id in playlist_ids:
-                    params_pl = {
-                        'playlist_id': pl_id,
-                        'fichiers': tous_fichiers,
-                        'dossier_cible': dossier_cible,
-                        'station_id': station_id
-                    }
-                    logger(tache_id, f"  → Ajout à playlist {pl_id}…")
-                    try:
-                        executer_import_m3u_playlist(tache_id, params_pl)
-                        logger(tache_id, f"    ✓ Playlist {pl_id} enrichie")
-                    except Exception as e:
-                        logger(tache_id, f"    ⚠ Erreur ajout playlist {pl_id}: {e}")
-
-        elif mode_playlist == 'creer_nouvelle':
-            nom_final = _rendrer_template_playlist(nom_template, creneau, len(titres))
-            logger(tache_id, f"  → Création nouvelle playlist : '{nom_final}'")
-            # ⚠ IMPORTANT : Une nouvelle playlist AzuraCast sans schedule jouera 24/7
-            # par défaut. Pour éviter qu'elle ne se diffuse immédiatement en concurrence
-            # avec les autres, on la crée DÉSACTIVÉE. L'utilisateur devra l'activer
-            # manuellement dans AzuraCast APRÈS avoir configuré son schedule.
-            params_pl = {
-                'nom_playlist': nom_final,
-                'fichiers': tous_fichiers,
-                'dossier_cible': dossier_cible,
-                'type': 'default',
-                'order': 'shuffle',
-                'station_id': station_id,
-                'mode_fusion': 'creer_nouveau',
-                'is_enabled': False  # ← Désactivée par défaut (sécurité anti-24/7)
-            }
-            try:
-                executer_creer_playlist_azura(tache_id, params_pl)
-                logger(tache_id, f"    ✓ Playlist '{nom_final}' créée (DÉSACTIVÉE — à activer manuellement dans AzuraCast)")
-                logger(tache_id, f"    ℹ Dans AzuraCast : configurez le schedule puis activez la playlist")
-            except Exception as e:
-                logger(tache_id, f"    ⚠ Erreur création playlist: {e}")
-
-        elif mode_playlist == 'remplacer':
-            if not playlist_ids:
-                logger(tache_id, "  ⚠ Aucune playlist à remplacer — étape playlist ignorée")
-            else:
-                api = get_azura_api(station_id)
-                if not api:
-                    logger(tache_id, "  ⚠ API AzuraCast indisponible — impossible de remplacer les playlists")
-                else:
-                    for pl_id in playlist_ids:
-                        try:
-                            # Récupérer la playlist AVANT suppression pour préserver
-                            # schedule, is_enabled, type, order, weight, etc.
-                            # (sinon on perd la config et la nouvelle playlist joue 24/7)
-                            pl = api.get_playlist(pl_id)
-                            nom_pl = pl.get('name', f'Playlist_{pl_id}')
-                            # Snapshot des attributs à préserver
-                            old_schedule = pl.get('schedule_items', []) or []
-                            old_is_enabled = pl.get('is_enabled', True)
-                            old_type = pl.get('type', 'default')
-                            old_order = pl.get('order', 'shuffle')
-                            old_weight = pl.get('weight', 1)
-                            old_include_in_requests = pl.get('include_in_requests', True)
-                            old_avoid_duplicates = pl.get('avoid_duplicates', True)
-                            logger(tache_id, f"  → Remplacement playlist {pl_id} ('{nom_pl}')")
-                            logger(tache_id, f"    Préservation : type={old_type}, "
-                                             f"order={old_order}, "
-                                             f"is_enabled={old_is_enabled}, "
-                                             f"weight={old_weight}, "
-                                             f"schedule_items={len(old_schedule)} entrée(s)")
-                            # Supprimer
-                            api.delete_playlist(pl_id)
-                            logger(tache_id, f"    Playlist {pl_id} supprimée")
-                            # Recréer avec attributs préservés (y compris le schedule !)
-                            create_kwargs = dict(
-                                name=nom_pl,
-                                type=old_type,
-                                order=old_order,
-                                is_enabled=old_is_enabled,
-                                include_in_requests=old_include_in_requests,
-                                avoid_duplicates=old_avoid_duplicates
-                            )
-                            if old_schedule:
-                                # L'API AzuraCast accepte schedule_items à la création
-                                create_kwargs['schedule_items'] = old_schedule
-                            new_pl = api.create_playlist(**create_kwargs)
-                            new_pl_id = new_pl.get('id')
-                            logger(tache_id, f"    Playlist recréée sous ID {new_pl_id} "
-                                             f"(is_enabled={old_is_enabled}, "
-                                             f"schedule restauré: {len(old_schedule)} entrée(s))")
-                            # Restaurer le weight séparément (pas toujours accepté à la création)
-                            if old_weight and old_weight != 1:
-                                try:
-                                    api.update_playlist(new_pl_id, weight=old_weight)
-                                except Exception:
-                                    pass  # Non critique
-                            # Importer les nouveaux titres
-                            m3u_lines = ['#EXTM3U']
-                            for t in titres:
-                                # AzuraCast M3U: juste le basename du fichier côté AzuraCast
-                                # Si déjà in_azura, on a juste le path Windows — on prend le basename
-                                basename = t['path'].rsplit('\\', 1)[-1].rsplit('/', 1)[-1]
-                                m3u_lines.append(basename)
-                            m3u_content = '\n'.join(m3u_lines)
-                            api.import_m3u(new_pl_id, m3u_content)
-                            logger(tache_id, f"    {len(titres)} titre(s) importé(s) dans {new_pl_id}")
-                        except Exception as e:
-                            logger(tache_id, f"    ⚠ Erreur remplacement playlist {pl_id}: {e}")
-
-    # ── 5. Historisation ──
-    try:
-        db = pymysql.connect(**DB_CONFIG)
-        cursor = db.cursor()
-        for t in titres:
-            cursor.execute(
-                "INSERT INTO airvs_historique_couleur "
-                "(grille_id, song_id, station_id, tache_id, mode_playlist, playlist_cible) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (grille_id, t['ID'], station_id, tache_id,
-                 mode_playlist,
-                 ','.join(str(p) for p in playlist_ids) if playlist_ids else None)
-            )
-        # Marquer dernier_lancement (si pas déjà fait par le vérificateur cron)
-        cursor.execute(
-            "UPDATE airvs_grille_couleur SET dernier_lancement = NOW() WHERE id = %s",
-            (grille_id,)
-        )
-        db.commit()
-        cursor.close()
-        db.close()
-        logger(tache_id, f"  ✓ {len(titres)} titre(s) historisé(s)")
-    except Exception as e:
-        logger(tache_id, f"  ⚠ Erreur historisation: {e}")
-
-    logger(tache_id, "=== TERMINÉ PROGRAMMATION AVANCÉE ===")
 
 
 def executer_auto_check_sheets(tache_id, parametres):
@@ -11378,7 +10906,6 @@ def main():
 
 
     # Compteur pour la vérification périodique des créneaux
-    dernier_check_couleur = 0
     dernier_check_auto = 0
     dernier_check_auto_validation = 0
     dernier_check_sync_azura_auto = 0
@@ -11394,11 +10921,7 @@ def main():
     print(f"[NOWPLAYING] Stations surveillées : {_np_station_ids}")
     while True:
         try:
-            # ── Vérification périodique des créneaux PROGRAMMATION_COULEUR ──
             now_ts = time.time()
-            if now_ts - dernier_check_couleur >= INTERVALLE_VERIFICATION_COULEUR:
-                _verifier_creneaux_programmation_couleur()
-                dernier_check_couleur = now_ts
 
             # ── Phase 20.1 : Cache nowplaying AzuraCast (topbar dashboard) ──
             # Toutes les 10s : fetch /api/nowplaying/{sid} pour chaque station et
@@ -11512,7 +11035,7 @@ def main():
                 "WHERE statut = 'en_attente' "
                 "AND type_action IN ('COPIE_FICHIERS', 'COPIE_SHEETS', 'PREFILL_SHEETS', "
                 "    'CREER_PLAYLIST_AZURA', 'IMPORT_M3U_PLAYLIST', 'SYNC_PLAYLISTS_CACHE', "
-                "    'SYNC_AZURA_STATUS', 'PROGRAMMATION_COULEUR', "
+                "    'SYNC_AZURA_STATUS', "
                 "    'IMPORT_SHEETS_COULEUR', 'VALIDATION_POOL_SHEETS', "
                 "    'AUTO_CHECK_SHEETS', 'SYNC_GRILLE_WEB', 'BULK_SCHEDULE', "
                 "    'GRILLE_EDITORIALE_AZURA', "
@@ -11581,8 +11104,6 @@ def main():
                         executer_sync_playlists_cache(tache_id, parametres)
                     elif type_action == 'SYNC_AZURA_STATUS':
                         executer_sync_azura_status(tache_id, parametres)
-                    elif type_action == 'PROGRAMMATION_COULEUR':
-                        executer_programmation_couleur(tache_id, parametres)
                     elif type_action == 'IMPORT_SHEETS_COULEUR':
                         executer_import_sheets_couleur(tache_id, parametres)
                     elif type_action == 'VALIDATION_POOL_SHEETS':

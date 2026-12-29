@@ -664,10 +664,17 @@
             </ul>
         </li>
         <li>
-            <button class="sb-link" id="nav-couleur-tab"
-                    data-target="#nav-couleur" type="button">
-                🎨 Programmation avancée
+            <button class="sb-link" id="nav-progav-tab"
+                    data-target="#nav-progav" type="button"
+                    data-submenu="progavSub">
+                🎨 Programmation avancée <span class="arrow">▸</span>
             </button>
+            <ul class="sb-sub" id="progavSub">
+                <li><button class="sb-link" type="button" data-pill="progav-em-tab" data-parent="#nav-progav">📻 Émission</button></li>
+                <li><button class="sb-link" type="button" data-pill="progav-fe-tab" data-parent="#nav-progav">📅 Jours fériés</button></li>
+                <li><button class="sb-link" type="button" data-pill="progav-se-tab" data-parent="#nav-progav">🎚️ Séquences</button></li>
+                <li><button class="sb-link" type="button" data-pill="progav-pu-tab" data-parent="#nav-progav">🚀 Publication</button></li>
+            </ul>
         </li>
         <!-- Lot 2026.12.22-A — onglet Séquences : entre « Programmation avancée »
              et « Grille éditoriale » (thème : ce qui est programmé → ce qui se
@@ -2367,97 +2374,6 @@
         <!-- Gap content (modals) -->
 
 
-<!-- MODAL : Import de créneaux depuis Google Sheets (Phase 3.3) -->
-<div class="modal fade" id="couleurImportSheetsModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header" style="background:#6f42c1; color:white;">
-                <h5 class="modal-title">📥 Import de créneaux depuis Google Sheets</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div class="alert alert-info small">
-                    <strong>Format attendu</strong> — 1 ligne par créneau, en-têtes sur la 1ère ligne :
-                    <code>HEURE | JOUR | STATION | TYPE | VALEUR | NB | MODE | PLAYLIST_IDS | NOM_TEMPLATE | DOSSIER | ANTI_REP | PLAGE_DEBUT | PLAGE_FIN | DRY_RUN | ACTIF | COMMENTAIRE</code>
-                    <br>
-                    L'import est <strong>idempotent</strong> : si (HEURE, JOUR, STATION, TYPE, VALEUR) existe déjà, la ligne est mise à jour au lieu d'être dupliquée.
-                    <br>
-                    <strong>Recommandation</strong> : commencez par un import en <em>dry-run</em> pour vérifier le parsing, puis relancez en écriture.
-                </div>
-                <div class="row g-2 mb-2">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold">Sheet (alias config.json) *</label>
-                        <select class="form-select form-select-sm" id="couleur_import_sheets_id">
-                            <option value="">-- Chargement... --</option>
-                        </select>
-                        <div id="couleur_import_sheets_other_wrap" class="mt-1" style="display:none;">
-                            <input type="text" class="form-control form-control-sm" id="couleur_import_sheets_other"
-                                   placeholder="ID brut du Sheet (ex: 1AbCDefGhIjKlMnOpQrStUv)">
-                            <small class="text-muted">Choisir "Autre (ID brut)…" ci-dessus pour saisir un ID non listé.</small>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold">Onglet *</label>
-                        <input type="text" class="form-control form-control-sm" id="couleur_import_onglet" placeholder="Ex: CRENEAUX_PROG">
-                    </div>
-                </div>
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="checkbox" id="couleur_import_dry_run" checked>
-                    <label class="form-check-label small" for="couleur_import_dry_run">
-                        Mode <strong>dry-run</strong> (parser seulement, ne pas écrire en base)
-                    </label>
-                </div>
-                <div id="couleur_import_result" class="mt-2" style="display:none;"></div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-                <button type="button" class="btn btn-primary" id="btn_couleur_import_sheets_submit">📥 Lancer l'import</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- MODAL : Picker de playlists (multi-select) pour Programmation avancée -->
-<div class="modal fade" id="couleurPlaylistsPickerModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header" style="background:#e83e8c; color:white;">
-                <h5 class="modal-title">🎵 Sélection des playlists AzuraCast</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div class="d-flex gap-2 mb-2">
-                    <input type="text" class="form-control form-control-sm" id="couleur_playlists_filter" placeholder="Filtrer par nom…">
-                    <button class="btn btn-sm btn-outline-secondary" id="btn_couleur_playlists_uncheck_all" type="button">Tout décocher</button>
-                </div>
-                <div class="border rounded" style="max-height: 400px; overflow-y: auto;">
-                    <table class="table table-sm table-hover mb-0">
-                        <thead class="table-light sticky-top">
-                            <tr>
-                                <th width="6%"></th>
-                                <th width="10%">ID</th>
-                                <th>Nom</th>
-                                <th width="10%">Type</th>
-                                <th width="8%">Titres</th>
-                            </tr>
-                        </thead>
-                        <tbody id="couleur_playlists_picker_body">
-                            <tr><td colspan="5" class="text-center text-muted p-3 small">Chargement…</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="mt-2 small text-muted">
-                    <span id="couleur_playlists_picked_count">0</span> playlist(s) sélectionnée(s)
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
-                <button type="button" class="btn btn-primary" id="btn_couleur_playlists_validate">✓ Valider la sélection</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 <!-- LECTEUR AUDIO GLOBAL — Barre fixe pleine largeur -->
 <div id="lecteur_audio_card"
      style="position: fixed; bottom: 0; left: 0; right: 0; z-index: 1050;
@@ -3737,531 +3653,19 @@
             <!-- ════════════════════════════════════ -->
             <!-- ONGLET 5 : PROGRAMMATION AVANCÉE    -->
             <!-- ════════════════════════════════════ -->
-            <div class="tab-pane fade" id="nav-couleur" role="tabpanel"
-                 aria-labelledby="nav-couleur-tab">
-    
-                <!-- ═══ Carte : Dashboard Stats (Phase 2) ═══ -->
-                <div class="card dashboard-card" style="border-left: 5px solid #17a2b8;">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2"
-                         style="background-color: #17a2b8; color: white;">
-                        <span>📊 Statistiques d'usage</span>
-                        <div class="d-flex gap-2 align-items-center">
-                            <select class="form-select form-select-sm" id="couleur_stats_jours" style="width: auto;">
-                                <option value="1">24 dernières heures</option>
-                                <option value="7" selected>7 derniers jours</option>
-                                <option value="14">14 jours</option>
-                                <option value="30">30 jours</option>
-                                <option value="90">90 jours</option>
-                            </select>
-                            <!-- Station 7 en premier : station principale (80% usage) -->
-                            <select class="form-select form-select-sm" id="couleur_stats_station" style="width: auto;">
-                                <option value="">Toutes stations</option>
-                                <option value="7">Station 7</option>
-                                <option value="6">Station 6</option>
-                            </select>
-                            <button class="btn btn-sm btn-light" id="btn_couleur_refresh_stats">🔄</button>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <!-- KPIs en cartes -->
-                        <div class="row g-2 mb-3" id="couleur_stats_kpis">
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">Créneaux déclenchés</div>
-                                    <div class="h4 mb-0" id="couleur_kpi_creneaux_declenches">—</div>
-                                    <small class="text-muted">exécutions de push</small>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">Titres poussés</div>
-                                    <div class="h4 mb-0" id="couleur_kpi_titres_pousses">—</div>
-                                    <small class="text-muted" id="couleur_kpi_titres_pousses_hint">total lignes</small>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">Titres uniques</div>
-                                    <div class="h4 mb-0 text-success" id="couleur_kpi_titres_uniques">—</div>
-                                    <small class="text-muted" id="couleur_kpi_titres_uniques_hint">distincts</small>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">% titres répétés</div>
-                                    <div class="h4 mb-0" id="couleur_kpi_taux_rep">—</div>
-                                    <small class="text-muted" id="couleur_kpi_taux_rep_hint"></small>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">Artistes uniques</div>
-                                    <div class="h4 mb-0 text-info" id="couleur_kpi_artistes">—</div>
-                                    <small class="text-muted">&nbsp;</small>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="border rounded p-2 text-center h-100" style="background:#f8f9fa;">
-                                    <div class="small text-muted">Par station</div>
-                                    <div class="small" id="couleur_kpi_par_station">—</div>
-                                    <small class="text-muted">&nbsp;</small>
-                                </div>
-                            </div>
-                        </div>
-    
-                        <!-- Ligne 2 : Top titres + Distribution journalière -->
-                        <div class="row g-2">
-                            <div class="col-md-6">
-                                <div class="border rounded p-2 h-100">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <strong class="small">🏆 Top titres les plus diffusés</strong>
-                                        <small class="text-muted" id="couleur_stats_top_titres_hint"></small>
-                                    </div>
-                                    <div style="max-height: 240px; overflow-y: auto;">
-                                        <table class="table table-sm table-bordered mb-0 small">
-                                            <thead class="table-light sticky-top">
-                                                <tr>
-                                                    <th width="4%">#</th>
-                                                    <th>Artiste — Titre</th>
-                                                    <th width="10%" class="text-end">Pushes</th>
-                                                    <th width="14%">Dernier</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody id="couleur_stats_top_titres_body">
-                                                <tr><td colspan="4" class="text-center text-muted p-2">Cliquez sur 🔄</td></tr>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="border rounded p-2 h-100">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <strong class="small">📈 Distribution journalière (lancements / titres uniques)</strong>
-                                    </div>
-                                    <div id="couleur_stats_dist_chart" style="height: 240px; overflow-x: auto;"></div>
-                                    <div class="small text-muted mt-1" id="couleur_stats_dist_hint"></div>
-                                </div>
-                            </div>
-                        </div>
-    
-                        <!-- Ligne 3 : Par créneau + Par mode -->
-                        <div class="row g-2 mt-0">
-                            <div class="col-md-8">
-                                <div class="border rounded p-2 h-100">
-                                    <strong class="small mb-1 d-block">📋 Performance par créneau</strong>
-                                    <div style="max-height: 220px; overflow-y: auto;">
-                                        <table class="table table-sm table-bordered mb-0 small">
-                                            <thead class="table-light sticky-top">
-                                                <tr>
-                                                    <th width="6%">#</th>
-                                                    <th width="8%">Heure</th>
-                                                    <th width="9%">Station</th>
-                                                    <th width="10%">Type</th>
-                                                    <th>Valeur</th>
-                                                    <th width="9%" class="text-end">Lanc.</th>
-                                                    <th width="9%" class="text-end">Uniques</th>
-                                                    <th width="10%" class="text-end">Rép. %</th>
-                                                    <th width="13%">Dernier</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody id="couleur_stats_par_creneau_body">
-                                                <tr><td colspan="9" class="text-center text-muted p-2">Cliquez sur 🔄</td></tr>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="border rounded p-2 h-100">
-                                    <strong class="small mb-1 d-block">⚙ Répartition par mode</strong>
-                                    <div id="couleur_stats_par_mode_body" class="mt-1">—</div>
-                                    <hr class="my-2">
-                                    <strong class="small mb-1 d-block">🎤 Top 5 artistes</strong>
-                                    <div id="couleur_stats_top_artistes_body" class="mt-1">—</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-    
-                <!-- Carte : Grille des créneaux -->
-                <div class="card dashboard-card" style="border-left: 5px solid #e83e8c;">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="background-color: #e83e8c; color: white;">
-                        <span>🎨 Créneaux de Programmation avancée</span>
-                        <div class="d-flex gap-1">
-                            <button class="btn btn-sm btn-light" id="btn_couleur_import_sheets" title="Importer des créneaux depuis un Google Sheet">📥 Import Sheets</button>
-                            <button class="btn btn-sm btn-light" id="btn_couleur_nouveau">+ Nouveau créneau</button>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <div class="mb-2 small text-muted">
-                            Les créneaux sont déclenchés automatiquement par le worker Ubuntu (vérification toutes les 60 s).
-                            Les créneaux en <strong>dry-run</strong> ne se déclenchent jamais automatiquement.
-                            Plage horaire autorisée par défaut : 06h00–23h00 (modifiable par créneau).
-                        </div>
-                        <div class="border rounded" style="max-height: 400px; overflow-y: auto;">
-                            <table class="table table-sm table-hover mb-0">
-                                <thead class="table-light sticky-top">
-                                    <tr>
-                                        <th width="4%">ID</th>
-                                        <th width="8%">Heure</th>
-                                        <th width="9%">Jour</th>
-                                        <th width="9%">Station</th>
-                                        <th width="10%">Type</th>
-                                        <th>Valeur</th>
-                                        <th width="6%">Nb</th>
-                                        <th width="11%">Mode</th>
-                                        <th width="6%">Dry</th>
-                                        <th width="6%">Actif</th>
-                                        <th width="11%">Dernier</th>
-                                        <th width="10%">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="couleur_grille_body">
-                                    <tr><td colspan="12" class="text-center text-muted p-3 small">
-                                        Chargement de la grille…
-                                    </td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-    
-                <!-- Carte : Formulaire de création/édition -->
-                <div class="card dashboard-card mt-3" id="couleur_form_card" style="display: none; border-left: 5px solid #e83e8c;">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="background-color: #e83e8c; color: white;">
-                        <span id="couleur_form_titre">Nouveau créneau</span>
-                        <button class="btn btn-sm btn-light" id="btn_couleur_form_close">✕ Fermer</button>
-                    </div>
-                    <div class="card-body">
-                        <input type="hidden" id="couleur_form_id">
-                        <div class="row g-2">
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Heure *</label>
-                                <input type="time" class="form-control form-control-sm" id="couleur_form_heure" required>
-                                <div class="form-text small">Format HH:MM</div>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Jour de la semaine</label>
-                                <select class="form-select form-select-sm" id="couleur_form_jour">
-                                    <option value="0">Tous les jours</option>
-                                    <option value="1">Lundi</option>
-                                    <option value="2">Mardi</option>
-                                    <option value="3">Mercredi</option>
-                                    <option value="4">Jeudi</option>
-                                    <option value="5">Vendredi</option>
-                                    <option value="6">Samedi</option>
-                                    <option value="7">Dimanche</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Date début (événementiel)</label>
-                                <input type="date" class="form-control form-control-sm" id="couleur_form_date_debut">
-                                <div class="form-text small">Ex: 2026-07-01 (été)</div>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Date fin (événementiel)</label>
-                                <input type="date" class="form-control form-control-sm" id="couleur_form_date_fin">
-                                <div class="form-text small">Vide = permanent</div>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Station cible</label>
-                                <!-- Station 7 en premier : station principale (80% usage) -->
-                                <select class="form-select form-select-sm" id="couleur_form_station">
-                                    <option value="7" selected>Station 7</option>
-                                    <option value="6">Station 6</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Anti-répétition (jours)</label>
-                                <input type="number" class="form-control form-control-sm" id="couleur_form_anti_rep" value="7" min="0" max="90">
-                            </div>
-                        </div>
-                        <div class="row g-2 mt-1">
-                            <div class="col-md-3">
-                                <label class="form-label small fw-bold">Type de sélection *</label>
-                                <select class="form-select form-select-sm" id="couleur_form_type">
-                                    <option value="artist">Artiste</option>
-                                    <option value="genre">Genre</option>
-                                    <option value="subcategory">Sous-catégorie</option>
-                                    <option value="category">Catégorie</option>
-                                    <option value="keyword">Mot-clé (recherche large)</option>
-                                    <option value="titre">Titres explicites (sélection)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4" id="couleur_form_valeur_wrap_generic">
-                                <label class="form-label small fw-bold" id="couleur_form_valeur_label">Valeur *</label>
-                                <input type="text" class="form-control form-control-sm" id="couleur_form_valeur" placeholder="Ex: Daft Punk / Electronic / POP ROCK">
-                            </div>
-                            <div class="col-md-4" id="couleur_form_valeur_wrap_genre" style="display:none;">
-                                <label class="form-label small fw-bold">Genre *</label>
-                                <select class="form-select form-select-sm" id="couleur_form_valeur_genre">
-                                    <option value="">— Charger les genres… —</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4" id="couleur_form_valeur_wrap_subcat" style="display:none;">
-                                <label class="form-label small fw-bold">Sous-catégorie *</label>
-                                <select class="form-select form-select-sm" id="couleur_form_valeur_subcat">
-                                    <option value="">— Charger les sous-cats… —</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4" id="couleur_form_valeur_wrap_cat" style="display:none;">
-                                <label class="form-label small fw-bold">Catégorie *</label>
-                                <select class="form-select form-select-sm" id="couleur_form_valeur_cat">
-                                    <option value="">— Charger les catégories… —</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold">Nb titres *</label>
-                                <input type="number" class="form-control form-control-sm" id="couleur_form_nb" value="20" min="1" max="200">
-                                <div class="form-text small" id="couleur_nb_hint">Tirage aléatoire</div>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small fw-bold">Mode playlist</label>
-                                <select class="form-select form-select-sm" id="couleur_form_mode">
-                                    <option value="ajouter_existantes" selected>✓ Ajouter à existantes (recommandé)</option>
-                                    <option value="creer_nouvelle">⚠ Créer nouvelle playlist (piège 24/7)</option>
-                                    <option value="remplacer">Remplacer playlist</option>
-                                </select>
-                                <div class="form-text small" id="couleur_mode_hint" style="display:none;"></div>
-                            </div>
-                        </div>
-                        <!-- Sélecteur de titres (visible uniquement si type=titre) -->
-                        <div class="row g-2 mt-1" id="couleur_titres_selector_row" style="display:none;">
-                            <div class="col-12">
-                                <label class="form-label small fw-bold">Sélection des titres</label>
-                                <div class="d-flex gap-2 mb-1">
-                                    <input type="text" class="form-control form-control-sm" id="couleur_titres_search" placeholder="Recherche large (artiste, titre, album)…">
-                                    <button class="btn btn-sm btn-outline-primary" id="btn_couleur_titres_search" type="button">🔍</button>
-                                    <button class="btn btn-sm btn-outline-secondary" id="btn_couleur_titres_clear" type="button">Vider</button>
-                                </div>
-                                <div class="border rounded" style="max-height: 220px; overflow-y: auto;">
-                                    <table class="table table-sm table-hover mb-0">
-                                        <thead class="table-light sticky-top">
-                                            <tr>
-                                                <th width="5%"></th>
-                                                <th width="5%">ID</th>
-                                                <th>Artiste</th>
-                                                <th>Titre</th>
-                                                <th width="10%">Album</th>
-                                                <th width="6%">Année</th>
-                                                <th width="9%">AzuraCast</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody id="couleur_titres_search_body">
-                                            <tr><td colspan="7" class="text-center text-muted p-2 small">Saisissez un mot-clé puis cliquez sur 🔍</td></tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <div class="mt-1 small text-muted">
-                                    Titres sélectionnés : <span id="couleur_titres_count">0</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row g-2 mt-1">
-                            <div class="col-md-4">
-                                <label class="form-label small fw-bold">Playlists cibles AzuraCast</label>
-                                <button class="btn btn-sm btn-outline-secondary w-100 text-start" id="btn_couleur_playlists_picker" type="button">
-                                    <span id="couleur_playlists_summary">— Aucune playlist sélectionnée —</span>
-                                </button>
-                                <div class="form-text small">Cliquer pour ouvrir le sélecteur (filtré par station)</div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-bold">Template nom nouvelle playlist</label>
-                                <input type="text" class="form-control form-control-sm" id="couleur_form_nom_template" placeholder="PROG_{JOUR}_{HEURE}_{VALEUR}">
-                                <div class="form-text small">Placeholders: {JOUR} {HEURE} {TYPE} {VALEUR} {DATE} {MOIS} {ANNEE} {SEMAINE} {STATION} {NB_TITRES}</div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-bold">Dossier cible AzuraCast</label>
-                                <select class="form-select form-select-sm" id="couleur_form_dossier">
-                                    <option value="imports_push">imports_push (défaut)</option>
-                                </select>
-                                <div class="form-text small">Liste chargée depuis le cache dossiers (union S6/S7)</div>
-                            </div>
-                        </div>
-                        <div class="row g-2 mt-1">
-                            <div class="col-md-3">
-                                <label class="form-label small fw-bold">Plage horaire min</label>
-                                <input type="time" class="form-control form-control-sm" id="couleur_form_plage_debut" value="06:00">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small fw-bold">Plage horaire max</label>
-                                <input type="time" class="form-control form-control-sm" id="couleur_form_plage_fin" value="23:00">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Commentaires (optionnel)</label>
-                                <input type="text" class="form-control form-control-sm" id="couleur_form_commentaire" placeholder="Ex: Coup de prog été — Daft Punk">
-                            </div>
-                        </div>
-                        <div class="row g-2 mt-2">
-                            <div class="col-md-3 form-check ms-2">
-                                <input class="form-check-input" type="checkbox" id="couleur_form_dry_run" checked>
-                                <label class="form-check-label small fw-bold" for="couleur_form_dry_run">
-                                    Dry-run (simulation, pas de push auto)
-                                </label>
-                            </div>
-                            <div class="col-md-3 form-check ms-2">
-                                <input class="form-check-input" type="checkbox" id="couleur_form_actif" checked>
-                                <label class="form-check-label small fw-bold" for="couleur_form_actif">
-                                    Actif
-                                </label>
-                            </div>
-                        </div>
-                        <div class="mt-3 d-flex gap-2 flex-wrap">
-                            <button class="btn btn-success btn-sm" id="btn_couleur_form_save">💾 Enregistrer</button>
-                            <button class="btn btn-outline-info btn-sm" id="btn_couleur_form_test_pool" title="Tester la requête SQL sans enregistrer — voir combien de titres correspondent">🔍 Tester le pool</button>
-                            <button class="btn btn-outline-secondary btn-sm" id="btn_couleur_form_cancel">Annuler</button>
-                        </div>
-                        <!-- Résultat du test pool (affiché après clic sur "Tester le pool") -->
-                        <div id="couleur_test_pool_result" class="mt-2" style="display:none;"></div>
-                    </div>
-                </div>
-    
-                <!-- Carte : Dry-run (prévisualisation) -->
-                <div class="card dashboard-card mt-3" id="couleur_dryrun_card" style="display: none; border-left: 5px solid #ffc107;">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="background-color: #ffc107; color: #000;">
-                        <span id="couleur_dryrun_titre">Prévisualisation (dry-run)</span>
-                        <div class="d-flex gap-1">
-                            <button class="btn btn-sm btn-outline-dark" id="btn_couleur_dryrun_regenerer" title="Relancer le tirage aléatoire">🔄 Régénérer</button>
-                            <button class="btn btn-sm btn-outline-dark" id="btn_couleur_dryrun_skip_anti_rep" title="Inclure les titres récemment diffusés">↩ Sans anti-répétition</button>
-                            <button class="btn btn-sm btn-success" id="btn_couleur_dryrun_push">🚀 Forcer le push maintenant</button>
-                            <button class="btn btn-sm btn-danger" id="btn_couleur_dryrun_push_real" title="Forcer un push RÉEL même si dry-run=1 (one-shot)">🔥 Push RÉEL (bypass dry-run)</button>
-                            <button class="btn btn-sm btn-light" id="btn_couleur_dryrun_close">✕ Fermer</button>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <div id="couleur_dryrun_stats" class="mb-2 small text-muted"></div>
-                        <div class="border rounded" style="max-height: 300px; overflow-y: auto;">
-                            <table class="table table-sm table-hover mb-0">
-                                <thead class="table-light sticky-top">
-                                    <tr>
-                                        <th width="4%">#</th>
-                                        <th width="5%">ID</th>
-                                        <th>Artiste</th>
-                                        <th>Titre</th>
-                                        <th width="10%">Album</th>
-                                        <th width="6%">Année</th>
-                                        <th width="9%">AzuraCast</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="couleur_dryrun_body">
-                                    <tr><td colspan="7" class="text-center text-muted p-3 small">Lancez un dry-run pour voir les titres sélectionnés.</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-    
-                <!-- Carte : Historique -->
-                <div class="card dashboard-card mt-3" style="border-left: 5px solid #6c757d;">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="background-color: #6c757d; color: white;">
-                        <span>📋 Historique des lancements</span>
-                        <div class="d-flex gap-1">
-                            <button class="btn btn-sm btn-light" id="btn_couleur_histo_export_csv" title="Exporter le résultat filtré en CSV">⬇ CSV</button>
-                            <button class="btn btn-sm btn-light" id="btn_couleur_refresh_historique">🔄 Rafraîchir</button>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <!-- Barre de filtres -->
-                        <div class="row g-2 mb-2">
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-0">Période (jours)</label>
-                                <select class="form-select form-select-sm" id="couleur_histo_jours">
-                                    <option value="1">24h</option>
-                                    <option value="7" selected>7 jours</option>
-                                    <option value="14">14 jours</option>
-                                    <option value="30">30 jours</option>
-                                    <option value="90">90 jours</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-0">Station</label>
-                                <!-- Station 7 en premier : station principale (80% usage) -->
-                                <select class="form-select form-select-sm" id="couleur_histo_station">
-                                    <option value="">Toutes</option>
-                                    <option value="7">Station 7</option>
-                                    <option value="6">Station 6</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-0">Créneau</label>
-                                <select class="form-select form-select-sm" id="couleur_histo_grille">
-                                    <option value="">Tous</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-bold mb-0">Recherche (artiste / titre / album)</label>
-                                <input type="text" class="form-control form-control-sm" id="couleur_histo_search" placeholder="Ex: Daft Punk">
-                            </div>
-                            <div class="col-md-2 d-flex align-items-end">
-                                <button class="btn btn-sm btn-outline-secondary w-100" id="btn_couleur_histo_reset" type="button">↺ Reset filtres</button>
-                            </div>
-                        </div>
-                        <div class="border rounded" style="max-height: 350px; overflow-y: auto;">
-                            <table class="table table-sm table-hover mb-0">
-                                <thead class="table-light sticky-top">
-                                    <tr>
-                                        <th width="13%">Date lancement</th>
-                                        <th width="5%">Grille</th>
-                                        <th width="6%">Song</th>
-                                        <th>Artiste</th>
-                                        <th>Titre</th>
-                                        <th width="6%">Station</th>
-                                        <th width="10%">Mode</th>
-                                        <th width="10%">Playlist(s)</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="couleur_historique_body">
-                                    <tr><td colspan="8" class="text-center text-muted p-3 small">
-                                        Cliquez sur "Rafraîchir" pour charger l'historique.
-                                    </td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="mt-1 small text-muted" id="couleur_histo_count">—</div>
-                    </div>
-                </div>
-    
-                <!-- Carte : Terminal de log d'exécution -->
-                <div class="card dashboard-card mt-3" id="couleur_log_card" style="display: none;">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span>💻 Journal d'exécution
-                            <span id="couleur_log_status_badge" class="badge bg-secondary ms-2">—</span>
-                            <span id="couleur_log_elapsed" class="small text-muted ms-2"></span>
-                        </span>
-                        <div class="btn-group">
-                            <button class="btn btn-sm btn-outline-info" id="btn_couleur_log_debug" title="Inspecter la tâche (JSON brut)">📋 Détails</button>
-                            <button class="btn btn-sm btn-outline-secondary" id="btn_couleur_log_close">✕ Fermer</button>
-                        </div>
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="terminal-box" id="terminal_couleur_output" style="height: 250px;">
-                            En attente…
-                        </div>
-                    </div>
-                </div>
-    
-                <!-- MODAL DEBUG TÂCHE (JSON brut pour diagnostic) -->
-                <div class="modal fade" id="couleurDebugTacheModal" tabindex="-1" aria-hidden="true">
-                    <div class="modal-dialog modal-lg">
-                        <div class="modal-content">
-                            <div class="modal-header" style="background:#17a2b8; color:white;">
-                                <h5 class="modal-title">📋 Inspection de la tâche</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                            </div>
-                            <div class="modal-body">
-                                <pre id="couleur_debug_json" class="small bg-dark text-light p-2 rounded" style="max-height: 500px; overflow: auto;"></pre>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
-                            </div>
-                        </div>
-                    </div>
+            <div class="tab-pane fade" id="nav-progav" role="tabpanel" aria-labelledby="nav-progav-tab">
+                <h4>🎨 Programmation avancée <small class="text-muted">Station 6 · airvs_2025</small></h4>
+                <ul class="nav nav-pills mb-3" id="progavTabs" role="tablist">
+                    <li class="nav-item" role="presentation"><button class="nav-link active" id="progav-em-tab" data-bs-toggle="pill" data-bs-target="#progav-em" type="button" role="tab">📻 Émission</button></li>
+                    <li class="nav-item" role="presentation"><button class="nav-link" id="progav-fe-tab" data-bs-toggle="pill" data-bs-target="#progav-fe" type="button" role="tab">📅 Jours fériés</button></li>
+                    <li class="nav-item" role="presentation"><button class="nav-link" id="progav-se-tab" data-bs-toggle="pill" data-bs-target="#progav-se" type="button" role="tab">🎚️ Séquences</button></li>
+                    <li class="nav-item" role="presentation"><button class="nav-link" id="progav-pu-tab" data-bs-toggle="pill" data-bs-target="#progav-pu" type="button" role="tab">🚀 Publication</button></li>
+                </ul>
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="progav-em" role="tabpanel" aria-labelledby="progav-em-tab"><div class="alert alert-secondary">Émission : en préparation (prochain lot).</div></div>
+                    <div class="tab-pane fade" id="progav-fe" role="tabpanel" aria-labelledby="progav-fe-tab"><div class="alert alert-secondary">Jours fériés : en préparation (prochain lot).</div></div>
+                    <div class="tab-pane fade" id="progav-se" role="tabpanel" aria-labelledby="progav-se-tab"><div class="alert alert-secondary">Séquences : en préparation (prochain lot).</div></div>
+                    <div class="tab-pane fade" id="progav-pu" role="tabpanel" aria-labelledby="progav-pu-tab"><div class="alert alert-secondary">Publication : en préparation (prochain lot).</div></div>
                 </div>
             </div>
 
@@ -6112,7 +5516,7 @@
 <!-- SIDEBAR JS (manual navigation — Bootstrap Tab can't cross DOM branches) -->
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
-<script src="/static/js/modules/navigation.js?v=6"></script>
+<script src="/static/js/modules/navigation.js?v=7"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->
@@ -6131,7 +5535,6 @@
 <!-- PHASE 3 - Étape 4/5 : stats-audience (onglet Audience, stats agrégées) -->
 <script src="/static/js/modules/sync-azuracast.js?v=18"></script>
 <!-- PHASE 3 - Étape 4c : sync-azuracast (sync, action panel, push, bulk schedule) — v6 : scrollToPushPlaylists() + btn_push_envoyer masqué -->
-<script src="/static/js/modules/couleur.js?v=2"></script>
 <!-- PHASE 3 - Étape 4c : couleur (programmation couleur, grille, dry-run, historique, stats) -->
 <script src="/static/js/modules/pool-tiers.js?v=1"></script>
 <!-- PHASE 3 - Étape 5a : pool-tiers (validation, stats, auto-check, sheets monitoring) -->
@@ -6143,7 +5546,7 @@
 <script src="/static/js/modules/sequences.js?v=1"></script>
 <script src="/static/js/modules/metadonnees.js?v=3"></script>
 <script src="/static/js/modules/accueil.js?v=1"></script>
-<!-- Modules extraits : utils.js, grille-editoriale.js, navigation.js, shazam-animateurs.js, pont-player.js, stats-audience.js, sync-azuracast.js, couleur.js, pool-tiers.js, piges-podcasts.js, dashboard-header.js -->
+<!-- Modules extraits : utils.js, grille-editoriale.js, navigation.js, shazam-animateurs.js, pont-player.js, stats-audience.js, sync-azuracast.js, pool-tiers.js, piges-podcasts.js, dashboard-header.js -->
 <!-- ══════════════════════════════════════════════════ -->
 <script>
 window.onerror = function(msg, url, line, col, err) {
@@ -8824,7 +8227,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // ── Initialisation : Charger le log de sync existant ──
     fetchLog();
 
-    // (PROGRAMMATION COULEUR -> module couleur.js)
 
     // (ONGLET POOL TIERS -> module pool-tiers.js)
 

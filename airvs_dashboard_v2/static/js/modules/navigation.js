@@ -24,7 +24,7 @@
         'nav-accueil',
         'nav-monitoring',
         'nav-explorateur','nav-pool','nav-atelier','nav-import',
-        'nav-couleur','nav-sequences','nav-grille-editoriale','nav-maintenance',
+        'nav-progav','nav-sequences','nav-grille-editoriale','nav-maintenance',
         'nav-audience','nav-piges','nav-rotation','nav-metadonnees'
     ];
     function activateSection(targetSelector, triggerBtnId) {
