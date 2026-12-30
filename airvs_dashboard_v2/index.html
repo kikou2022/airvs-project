@@ -3692,7 +3692,9 @@
                     </div>
                     <div class="tab-pane fade" id="progav-se" role="tabpanel" aria-labelledby="progav-se-tab"><div class="alert alert-secondary">Séquences : en préparation (prochain lot).</div></div>
                     <div class="tab-pane fade" id="progav-pu" role="tabpanel" aria-labelledby="progav-pu-tab">
-                        <p>La publication vers la station arrivera dans un prochain lot. En attendant, exportez la grille enregistrée et lancez le générateur sur le serveur.</p>
+                        <p>Publier écrit la grille enregistrée sur le serveur ; elle s’applique au redémarrage du diffuseur.</p>
+                        <div class="d-flex flex-wrap gap-2 mb-3"><button type="button" class="btn btn-outline-secondary progav-publier" data-action="verifier">1. Vérifier</button><button type="button" class="btn btn-primary progav-publier" data-action="publier">2. Publier</button><button type="button" class="btn btn-outline-danger progav-publier" data-action="redemarrer">3. Redémarrer le diffuseur</button></div>
+                        <pre class="border rounded p-2 d-none" id="progavJournal" style="max-height:20rem;overflow:auto;white-space:pre-wrap"></pre>
                         <a class="btn btn-outline-primary" id="progavExport" href="/api/planning/10/export">Exporter le JSON</a>
                     </div>
                 </div>
@@ -5574,7 +5576,7 @@
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
 <script src="/static/js/modules/navigation.js?v=7"></script>
-<script src="/static/js/modules/planning.js?v=2"></script>
+<script src="/static/js/modules/planning.js?v=3"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->

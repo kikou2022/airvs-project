@@ -1,8 +1,8 @@
 """Programmation avancee, stations 6 (production) et 10 (test) : brouillon de la grille (emission, jours feries).
 
 La grille est un JSON versionne (table airvs_planning). Tant qu'aucune version
-n'est enregistree, on lit planning_station6.json. Rien n'est envoye au VPS ici :
-l'export JSON est lu par airvs_planning/generateur_planning_airvs6.py.
+n'est enregistree, on lit planning_station6.json. La publication passe par une
+tache PLANNING_PUBLIER executee par le worker.
 """
 import json
 import os
@@ -171,3 +171,55 @@ def exporter_planning(station):
         return jsonify(error=str(exc)), 500
     return Response(json.dumps(grille, ensure_ascii=False, indent=2), mimetype='application/json',
                     headers={'Content-Disposition': 'attachment; filename=planning_station%d.json' % station})
+
+
+@planning_bp.route('/api/planning/<int:station>/publication', methods=['POST'])
+@login_requis
+def publier_planning(station):
+    corps = request.get_json(silent=True)
+    if station not in STATIONS:
+        return jsonify(error='Station non geree.'), 404
+    if not isinstance(corps, dict) or request.headers.get('X-Requested-With') != 'airvs':
+        return jsonify(error='Requete refusee.'), 400
+    action = corps.get('action')
+    if action not in ('verifier', 'publier', 'redemarrer'):
+        return jsonify(error='Action inconnue.'), 400
+    try:
+        db, cur = _curseur()
+        try:
+            version, _ = _lire(cur, station)
+            if not version or corps.get('version') != version:
+                return jsonify(error='Enregistrez la grille (ou rechargez la page) avant.'), 409
+            cur.execute("SELECT id FROM taches_planifiees WHERE type_action = 'PLANNING_PUBLIER' "
+                        "AND statut IN ('en_attente', 'en_cours') LIMIT 1")
+            if cur.fetchone():
+                return jsonify(error='Une publication est deja en cours.'), 409
+            cur.execute("INSERT INTO taches_planifiees (type_action, statut, parametres, date_creation) "
+                        "VALUES ('PLANNING_PUBLIER', 'en_attente', %s, NOW())",
+                        (json.dumps({'station_id': station, 'action': action, 'version': version}),))
+            tache = cur.lastrowid
+            db.commit()
+            return jsonify(tache=tache)
+        finally:
+            db.close()
+    except Exception as exc:
+        return jsonify(error=str(exc)), 500
+
+
+@planning_bp.route('/api/planning/tache/<int:tache>')
+@login_requis
+def suivre_publication(tache):
+    try:
+        db, cur = _curseur()
+        try:
+            cur.execute("SELECT statut, log_resultat FROM taches_planifiees "
+                        "WHERE id = %s AND type_action = 'PLANNING_PUBLIER'", (tache,))
+            ligne = cur.fetchone()
+        finally:
+            db.close()
+    except Exception as exc:
+        return jsonify(error=str(exc)), 500
+    if not ligne:
+        return jsonify(error='Tache inconnue.'), 404
+    return jsonify(statut=_premiere_colonne(ligne, 'statut', 0),
+                   journal=(_premiere_colonne(ligne, 'log_resultat', 1) or '')[-4000:])

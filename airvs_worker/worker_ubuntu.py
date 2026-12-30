@@ -44,7 +44,7 @@
 #                 • Réutilisation du moteur de matching flou de executer_prefill_sheets
 #                 • Dépendance : validation_pool_multiformat.py (même dossier)
 # ═══════════════════════════════════════════════════════════════════
-WORKER_VERSION = "2026.12.29-D"  # 29-D : retrait de l'ancien outil Programmation avancee (creneaux et tache PROGRAMMATION_COULEUR). Precedemment : FEAT 2026.12.25-B : horloge 24 h + thème sombre + garde générateur (md5-skip : cache régénéré si la version du générateur a changé). Précédemment : FEAT 2026.12.22-A : onglet « Séquences » — le worker télécharge l'export Liquidsoap de la station sur le serveur dédié OVH (GET /api/station/{id}/liquidsoap-config/export — lecture pure, aucun paramètre modifié, gel créneaux/séquences/jingles), régénère la grille via airvs_worker/generateur_grille_sequences.py (livré le 22/12, stdlib seule, importé tel quel) et UPSERT html + data_json + meta dans airvs_sequences_cache (nouvelle table, modèle Phase 20.1) ; tâche SEQUENCES_REGEN interactive GF1 + contrôle auto 1x/jour plage 8h-20h avec md5-skip (le bouton dashboard reste le canal principal — décision exploitant du 22/12) ; data_json stocké dès le lot 1 (prépare le rendu natif Bootstrap — option B — sans migration). Historique : FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
+WORKER_VERSION = "2026.12.30-D"  # 30-D : publication du planning (PLANNING_PUBLIER). Precedemment : 29-D : retrait de l'ancien outil Programmation avancee (creneaux et tache PROGRAMMATION_COULEUR). Precedemment : FEAT 2026.12.25-B : horloge 24 h + thème sombre + garde générateur (md5-skip : cache régénéré si la version du générateur a changé). Précédemment : FEAT 2026.12.22-A : onglet « Séquences » — le worker télécharge l'export Liquidsoap de la station sur le serveur dédié OVH (GET /api/station/{id}/liquidsoap-config/export — lecture pure, aucun paramètre modifié, gel créneaux/séquences/jingles), régénère la grille via airvs_worker/generateur_grille_sequences.py (livré le 22/12, stdlib seule, importé tel quel) et UPSERT html + data_json + meta dans airvs_sequences_cache (nouvelle table, modèle Phase 20.1) ; tâche SEQUENCES_REGEN interactive GF1 + contrôle auto 1x/jour plage 8h-20h avec md5-skip (le bouton dashboard reste le canal principal — décision exploitant du 22/12) ; data_json stocké dès le lot 1 (prépare le rendu natif Bootstrap — option B — sans migration). Historique : FEAT 2026.12.17-A : promotion multi-heures piges→podcast — le modal saisit Début/Fin en heures RÉELLES (ex 20:07→21:03, passage de minuit géré), le dashboard calcule la fenêtre (fichiers horaires couverts + taille estimée @192k) et le worker CONCATÈNE les fichiers horaires (demuxer ffmpeg) avant la découpe ; pré-vérification d'existence des sources (stat SSH, fail fast), timeout ffmpeg dynamique (180 s fixes → 90+durée/8), garde-fou taille AVANT scp/upload (config.json azuracast2.upload_taille_max_mo, défaut 250 Mo — cohérent avec NGINX_CLIENT_MAX_BODY_SIZE/PHP_MAX_FILE_SIZE à relever dans azuracast.env, procédure CR), interprétation NON destructive du champ Début (l'ancien handler blur réécrivait l'heure horloge en offset), polling modal 35→60 min. Rétro-compatible : source_files absent = comportement d'avant-lot. FIX 2026.11.30-A (lot 30-A) : déplacement BATCH des titres cochés (AZURA_MOVE_MEDIA_BATCH — panneau Programmation, décision exploitant 30/11) + REALIGNEMENT liste blanche polling : AZURA_MOVE_MEDIA/AZURA_EMPTY_PLAYLIST/AZURA_RENAME_MEDIA étaient dans le fichier déployé 25/11 mais jamais commités (tâches restées « en attente » si redéploiement depuis le dépôt) + GF1 pour les 4 opérations retour interactives + fix s.path du flux METADATA_UPDATE (l'indice path du résolveur était toujours vide — passe basename muette pour les éditions du modal, constat étape d du 29/11). Historique : 2026.11.28-A : édition de titre — la résolution AzuraCast s'effectue AVANT l'écriture SQL, sur les valeurs d'AVANT enregistrement (rechercher le NOUVEAU titre = échec systématique : AzuraCast porte encore l'ancien, constat tâche #47141 du 28/11 song 68799 « test ») + auto-réparation du cache mapping après une résolution par recherche (upsert identique au module rotation 21.3 → éditions suivantes instantanées, plus de list_media_all ~35 s) + METADATA_UPDATE en priorité haute GF1. — FIX 28/11 : propagation AzuraCast durcie — 1) lecture OBLIGATOIRE avant écriture : plus aucun PUT « sans fusion » (il aurait écrasé les custom_fields non édités) ni PUT sur média introuvable → nouveau statut echec_get (libellé déjà prévu au blueprint dashboard) ; 2) GET 404 → re-résolution par recherche (le cache mapping peut pointer un média supprimé/déplacé — sonde 28/11 : média 5937 en 404 sur stations 6/7 alors qu'il répondait aux runs du 27/11) ; 3) custom_fields : delta réel (seuls les champs réellement différents partent dans le PUT) + valeurs FORCÉES en chaînes (_cf_pour_put — l'API exige ?string : HTTP 500 TypeError StationMediaCustomField::$value::set() avec un int, tâche #46969 du 28/11). Historique : 2026.11.27-A : hotfix genre (songs.genre inexistant, MySQL 1054 → RadioDJ v2 = songs.id_genre → table genre : lecture LEFT JOIN, écriture nom→id_genre, aucun INSERT, MEDIA_FIELDS genre normalisées fallback+surcharge) ; 2026.11.26-A : 21.7 P2 : tâche METADATA_UPDATE — modal édition média (UPDATE songs SQL d'abord puis PUT AzuraCast delta par station, statuts par canal, marqueur __METADATA_RESULT__) ; + Lot 21.2 : opérations retour (R2 move inter-playlists, R4 vidage playlist, R5 renommage fichier) + résolution media_id mutualisée (cache mapping 21.3 d'abord, fallback list_media) ; 2026.11.25-B : plus aucune clé API dans le dépôt (config.json sanitizés + fallbacks azuracast_api alignés env/config). 2026.11.24-B : 21.4-a : auto-purge RETIRED > seuil — cron 1x/jour 8h-20h + rattrapage GF4, modes observation/execution débrayables (config.json relu par run), plafond + titres_proteges_ids + dossiers_proteges, journal auto_purge (« à supprimer manuellement »), garde resync : REMOVED non dégradé tant que le fichier est présent, journalisation playlist_remove du retrait sticky-bar. Historique : 2026.11.23-A : + D4-a bis : cycle quotidien SYNCHRO_DIFFUSION avec rattrapage au démarrage (machines studio éteintes la nuit) + fix garde journalier (manuelles exclues via trigger_source). Historique antérieur : + T2 SYNCHRO_DIFFUSION : compteurs RadioDJ depuis historique AzuraCast (D1/D2 écrasement+delta, D3 résolveur P3→P4→P5→P6→N1→N2 + ambiguïté +1 tous, D4-a cron quotidien, snapshot bak_songs_counters avant 1er run, journal synchro_diffusion). Plus ancien : Phase 21.3 résolveur mapping/moteur rotation. B : hotfix whitelist SQL. C : hotfix cleanup orphelines (date_debut_execution)
 
 import time
 import datetime
@@ -200,6 +200,12 @@ CONFIG_JSON = "config.json"
 AZURA_SSHFS_ROOT = "/home/sebastien/music_azuracast6_7"
 AZURA_SSH_HOST = "sebastien@azuracast.2026.airvs.fr"
 AZURA_SSH_PORT = "2022"
+
+# Publication du planning (Programmation avancee) : SSH SYSTEME du serveur AzuraCast
+# (pas le SFTP 2022), avec une cle limitee par authorized_keys a cette seule commande.
+PLANNING_SSH_HOST = os.environ.get('PLANNING_SSH_HOST', 'ubuntu@azuracast.2026.airvs.fr')
+PLANNING_SSH_PORT = os.environ.get('PLANNING_SSH_PORT', '49200')
+PLANNING_SSH_KEY = os.environ.get('PLANNING_SSH_KEY', os.path.expanduser('~/.ssh/airvs_publication'))
 CREDENTIALS_JSON = "credentials.json"
 SHEETS_SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
@@ -9943,6 +9949,36 @@ def _version_generateur():
 
 
 
+def executer_planning_publier(tache_id, parametres):
+    """PLANNING_PUBLIER : envoie la grille enregistree au generateur du serveur."""
+    action = parametres.get('action')
+    if action not in ('verifier', 'publier', 'redemarrer'):
+        raise RuntimeError(f"Action inconnue : {action!r}")
+    station = int(parametres['station_id'])
+    db = pymysql.connect(**DB_CONFIG)
+    try:
+        cur = db.cursor()
+        cur.execute("SELECT version, contenu FROM airvs_planning WHERE station_id = %s "
+                    "ORDER BY version DESC LIMIT 1", (station,))
+        ligne = cur.fetchone()
+    finally:
+        db.close()
+    if not ligne or ligne[0] != parametres.get('version'):
+        raise RuntimeError("La grille enregistree a change depuis la demande : recommencez.")
+    if not os.path.isfile(PLANNING_SSH_KEY):
+        raise RuntimeError(f"Cle SSH absente : {PLANNING_SSH_KEY}")
+    logger(tache_id, f"[PLANNING] {action} - station {station}, grille v{ligne[0]}")
+    demande = json.dumps({'action': action, 'grille': json.loads(ligne[1])})
+    r = subprocess.run(
+        ['ssh', '-T', '-i', PLANNING_SSH_KEY, '-p', PLANNING_SSH_PORT,
+         '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=15',
+         PLANNING_SSH_HOST],
+        input=demande, capture_output=True, text=True, timeout=720)
+    logger(tache_id, (r.stdout + r.stderr).strip()[-4000:])
+    if r.returncode != 0:
+        raise RuntimeError(f"Publication en echec (code {r.returncode})")
+
+
 def executer_sequences_regen(tache_id, parametres):
     """Lot 2026.12.22-A — SEQUENCES_REGEN : régénère la grille Séquences.
     ① GET export .liq (lecture pure) ② md5 vs cache → si identique :
@@ -11060,6 +11096,7 @@ def main():
                 "    'SYNCHRO_DIFFUSION', "  # T2 2026.11.22-A — compteurs RadioDJ depuis history AzuraCast
                 "    'AUTO_PURGE_RETIRED', "  # Lot 21.4-a — auto-purge soft RETIRED > seuil
                 "    'METADATA_UPDATE', "  # 21.7 P2 — modal édition média (SQL puis PUT delta)
+                "    'PLANNING_PUBLIER', "  # Programmation avancee - publication
                 "    'SEQUENCES_REGEN') "  # Lot 2026.12.22-A — onglet Séquences (grille .liq en cache)
                 # Phase 19.1 — A1 : respecter date_planifiee pour les tâches différées
                 # (IMPORT_M3U_RETRY programmé 60s plus tard). Les tâches sans date_planifiee
@@ -11192,6 +11229,8 @@ def main():
                         # 21.7 P2 — modal édition média (SQL songs puis
                         # PUT AzuraCast delta, statuts par canal)
                         executer_metadonnees_update(tache_id, parametres)
+                    elif type_action == 'PLANNING_PUBLIER':
+                        executer_planning_publier(tache_id, parametres)
                     elif type_action == 'SEQUENCES_REGEN':
                         # Lot 2026.12.22-A — export .liq → grille en cache
                         # (lecture pure, gel créneaux/séquences/jingles)

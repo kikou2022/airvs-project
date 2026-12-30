@@ -124,6 +124,42 @@
         }
     }
 
+    function verrouiller(oui) {
+        document.querySelectorAll('.progav-publier').forEach((b) => { b.disabled = oui; });
+        el('progavStation').disabled = oui;
+    }
+
+    async function publier(action) {
+        if (!etat) return;
+        if (modifie || !etat.version) return message('Enregistrez le brouillon avant.', 'warning');
+        const prod = station === '6' ? 'la station 6 en PRODUCTION' : 'la station 10';
+        if (action === 'publier' && !window.confirm('Écrire la grille v' + etat.version + ' sur ' + prod + ' ?')) return;
+        if (action === 'redemarrer' && !window.confirm('Redémarrer le diffuseur de ' + prod + ' ? La diffusion sera coupée quelques instants.')) return;
+        const journal = el('progavJournal');
+        verrouiller(true);
+        journal.classList.remove('d-none');
+        journal.textContent = 'Demande envoyée, en attente du worker…';
+        try {
+            const d = await appel({
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'airvs' },
+                body: JSON.stringify({ action, version: etat.version }),
+            }, station + '/publication');
+            for (let i = 0; i < 260; i++) {
+                await new Promise((r) => setTimeout(r, 3000));
+                const t = await appel(undefined, 'tache/' + d.tache);
+                if (t.journal) journal.textContent = t.journal;
+                if (t.statut === 'termine') return message('Opération « ' + action + ' » réussie.', 'success');
+                if (t.statut !== 'en_attente' && t.statut !== 'en_cours') return message('Échec : voir le journal.', 'danger');
+            }
+            message('Pas de réponse du worker : vérifiez qu’il tourne.', 'danger');
+        } catch (e) {
+            message(e.message, 'danger');
+        } finally {
+            verrouiller(false);
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const pane = el('nav-progav');
         if (!pane) return;
@@ -139,9 +175,11 @@
             etat = null;       // aucune valeur d'une station ne doit passer dans l'autre
             modifie = false;
             habiller();
+            el('progavJournal').classList.add('d-none');
             charger(true);
         });
         el('progavCopier').addEventListener('click', copierDepuisTest);
+        document.querySelectorAll('.progav-publier').forEach((b) => b.addEventListener('click', () => publier(b.dataset.action)));
         el('nav-progav-tab').addEventListener('click', () => charger(false));
         pane.addEventListener('input', (ev) => { if (ev.target.id === 'progavStation') return; modifie = true; if (etat) alertesPlaylists(); });
         document.querySelectorAll('.progav-enregistrer').forEach((b) => b.addEventListener('click', enregistrer));

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-generateur_planning.py v1.3 — stations airvs_2025 (6, production) et airvs_2025-3 (10, test)
+generateur_planning.py v1.4 — stations airvs_2025 (6, production) et airvs_2025-3 (10, test)
 La grille est lue dans le JSON exporté par le dashboard ; son champ "station" désigne la cible.
 Clé API : fichier .env à côté du script (chmod 600), ligne AZURACAST_API_KEY=identifiant:secret
 
@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import date, datetime
 from html.entities import codepoint2name
 from urllib.parse import quote
@@ -177,19 +178,51 @@ def charger_env():
                 nom, valeur = ligne.split("=", 1)
                 os.environ.setdefault(nom.strip(), valeur.strip())
 
+def lire_publication(args):
+    """Mode publication (worker) : {"action": ..., "grille": {...}} sur l'entrée standard."""
+    brut = sys.stdin.read(1_000_001)
+    if len(brut) > 1_000_000:
+        sys.exit("Demande trop volumineuse.")
+    d = json.loads(brut)
+    if d.get("action") not in ("verifier", "publier", "redemarrer"):
+        sys.exit("Action inconnue.")
+    t = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    with t:
+        json.dump(d.get("grille"), t)
+    args.grille = t.name
+    args.dry_run = args.force = args.skip_check = args.reload = False
+    args.output = None
+    return d["action"]
+
+def redemarrer(args):
+    import requests
+    requests.post(f"{args.api_base.rstrip('/')}/api/station/{STATION_ID}/backend/restart",
+                  headers={"X-API-Key": args.api_key}, timeout=60).raise_for_status()
+    print("Diffuseur redémarré.")
+
 def main():
     charger_env()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--api-base", default="http://127.0.0.1", help="utiliser https://domaine si HTTPS forcé")
+    ap.add_argument("--api-base", default=os.environ.get("AZURACAST_API_BASE", "http://127.0.0.1"), help="utiliser https://domaine si HTTPS forcé")
     ap.add_argument("--api-key", default=os.environ.get("AZURACAST_API_KEY"))
     ap.add_argument("--output", help="défaut : volume Docker des stations")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-check", action="store_true", help="ne pas vérifier les playlists")
     ap.add_argument("--force", action="store_true", help="passer outre playlists manquantes et soirée en cours")
     ap.add_argument("--reload", action="store_true")
-    ap.add_argument("--grille", required=True, help="JSON exporté par le dashboard")
+    ap.add_argument("--grille", help="JSON exporté par le dashboard")
+    ap.add_argument("--publication", action="store_true", help="réservé au worker")
     args = ap.parse_args()
-    charger_grille(args.grille)
+    action = None
+    if args.publication:
+        action = lire_publication(args)
+    if not args.grille:
+        sys.exit("--grille est obligatoire.")
+    try:
+        charger_grille(args.grille)
+    finally:
+        if action:
+            os.unlink(args.grille)
 
     controler_saisie()
     contenu = generer()
@@ -211,6 +244,15 @@ def main():
         if problemes and not args.force:
             sys.exit("Rien n'a été écrit.")
 
+    if action == "verifier":
+        print(f"Vérification réussie : {STATION} ({FICHIER}). Rien n'a été écrit.")
+        return
+    if action == "redemarrer":
+        if PRODUCTION and soiree_en_cours():
+            sys.exit("Soirée d'émission en cours (19h50-22h40) : redémarrage refusé.")
+        redemarrer(args)
+        return
+
     sortie = args.output or chemin_volume()
     existait = os.path.exists(sortie)
     if existait:
@@ -226,10 +268,7 @@ def main():
     print(f"Écrit et contrôlé : {sortie}")
 
     if args.reload:
-        import requests
-        requests.post(f"{args.api_base.rstrip('/')}/api/station/{STATION}/backend/restart",
-                      headers={"X-API-Key": args.api_key}, timeout=60).raise_for_status()
-        print("Diffuseur redémarré.")
+        redemarrer(args)
 
 if __name__ == "__main__":
     main()
