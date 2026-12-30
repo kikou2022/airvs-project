@@ -1,7 +1,7 @@
-// Programmation avancée (station 6) : émission et jours fériés.
+// Programmation avancée (stations 6 et 10) : émission et jours fériés.
 (function () {
     'use strict';
-    const URL = '/api/planning/6';
+    let station = '10';    // la station de test est proposée par défaut
     const CHAMPS = ['playlist', 'jingle_fin', 'debut', 'fin', 'alimentation', 'debut_diffusion', 'nuit', 'fin_diffusion'];
     let etat = null;       // { version, emission, jours_feries, playlists }
     let modifie = false;
@@ -58,17 +58,40 @@
         alertesPlaylists();
     }
 
-    async function appel(options) {
-        const r = await fetch(URL, options);
+    async function appel(options, cible = station) {
+        const r = await fetch('/api/planning/' + cible, options);
         const corps = await r.json().catch(() => ({}));
         if (!r.ok || !corps) throw new Error(corps.error || 'Erreur HTTP ' + r.status);
         return corps;
     }
 
+    function habiller() {
+        el('progavExport').href = '/api/planning/' + station + '/export';
+        el('progavCopier').classList.toggle('d-none', station !== '6');
+        el('progavProd').classList.toggle('d-none', station !== '6');
+    }
+
+    async function copierDepuisTest() {
+        if (!etat) return;
+        try {
+            const test = await appel(undefined, '10');
+            etat.emission = test.emission;
+            etat.jours_feries = test.jours_feries;
+            modifie = true;
+            const v = etat.version;
+            afficher();
+            message('Valeurs de la station 10 reprises (v' + test.version + '). Vérifiez puis enregistrez la station 6 (v' + v + ').', 'warning');
+        } catch (e) {
+            message(e.message, 'danger');
+        }
+    }
+
     async function charger(force) {
         if (etat && modifie && !force) return;
         try {
+            const demandee = station;
             const d = await appel();
+            if (demandee !== station) return;
             if (!d.emission) throw new Error('Réponse inattendue : reconnectez-vous puis rechargez.');
             etat = d;
             modifie = false;
@@ -83,12 +106,14 @@
         if (!etat) return;
         const emission = { jours: [...document.querySelectorAll('.progav-jour:checked')].map((c) => c.value) };
         for (const cle of CHAMPS) emission[cle] = el('progav_' + cle).value.trim();
+        const demandee = station;
         try {
             const r = await appel({
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'airvs' },
                 body: JSON.stringify({ version: etat.version, emission, jours_feries: etat.jours_feries }),
             });
+            if (demandee !== station) return;
             etat.version = r.version;
             etat.emission = emission;
             modifie = false;
@@ -102,8 +127,23 @@
     document.addEventListener('DOMContentLoaded', () => {
         const pane = el('nav-progav');
         if (!pane) return;
+        const choix = el('progavStation');
+        choix.value = station;
+        habiller();
+        choix.addEventListener('change', () => {
+            if (modifie && !window.confirm('Abandonner les modifications non enregistrées ?')) {
+                choix.value = station;
+                return;
+            }
+            station = choix.value;
+            etat = null;       // aucune valeur d'une station ne doit passer dans l'autre
+            modifie = false;
+            habiller();
+            charger(true);
+        });
+        el('progavCopier').addEventListener('click', copierDepuisTest);
         el('nav-progav-tab').addEventListener('click', () => charger(false));
-        pane.addEventListener('input', () => { modifie = true; if (etat) alertesPlaylists(); });
+        pane.addEventListener('input', (ev) => { if (ev.target.id === 'progavStation') return; modifie = true; if (etat) alertesPlaylists(); });
         document.querySelectorAll('.progav-enregistrer').forEach((b) => b.addEventListener('click', enregistrer));
         el('progavRecharger').addEventListener('click', () => charger(true));
         el('progavAjouterFerie').addEventListener('click', () => {

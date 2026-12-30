@@ -3654,8 +3654,10 @@
             <!-- ONGLET 5 : PROGRAMMATION AVANCÉE    -->
             <!-- ════════════════════════════════════ -->
             <div class="tab-pane fade" id="nav-progav" role="tabpanel" aria-labelledby="nav-progav-tab">
-                <h4>🎨 Programmation avancée <small class="text-muted">Station 6 · airvs_2025</small></h4>
-                <div class="d-flex align-items-center gap-3 mb-2"><span class="badge bg-secondary" id="progavVersion">…</span><button type="button" class="btn btn-sm btn-outline-secondary" id="progavRecharger">Recharger</button></div>
+                <h4>🎨 Programmation avancée </h4>
+                <select class="form-select mb-2" id="progavStation" aria-label="Station" style="max-width:24rem"><option value="10">Test · station 10 · airvs_2025-3</option><option value="6">Production · station 6 · airvs_2025</option></select>
+                <div class="alert alert-warning py-2 d-none" id="progavProd">Vous modifiez la grille de la station de production.</div>
+                <div class="d-flex align-items-center gap-3 mb-2"><span class="badge bg-secondary" id="progavVersion">…</span><button type="button" class="btn btn-sm btn-outline-secondary" id="progavRecharger">Recharger</button><button type="button" class="btn btn-sm btn-outline-warning d-none" id="progavCopier">Reprendre les valeurs de la station 10</button></div>
                 <div class="d-none" id="progavMessage" role="status"></div>
                 <ul class="nav nav-pills mb-3" id="progavTabs" role="tablist">
                     <li class="nav-item" role="presentation"><button class="nav-link active" id="progav-em-tab" data-bs-toggle="pill" data-bs-target="#progav-em" type="button" role="tab">📻 Émission</button></li>
@@ -3691,7 +3693,7 @@
                     <div class="tab-pane fade" id="progav-se" role="tabpanel" aria-labelledby="progav-se-tab"><div class="alert alert-secondary">Séquences : en préparation (prochain lot).</div></div>
                     <div class="tab-pane fade" id="progav-pu" role="tabpanel" aria-labelledby="progav-pu-tab">
                         <p>La publication vers la station arrivera dans un prochain lot. En attendant, exportez la grille enregistrée et lancez le générateur sur le serveur.</p>
-                        <a class="btn btn-outline-primary" href="/api/planning/6/export">Exporter le JSON</a>
+                        <a class="btn btn-outline-primary" id="progavExport" href="/api/planning/10/export">Exporter le JSON</a>
                     </div>
                 </div>
             </div>
@@ -5572,7 +5574,7 @@
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
 <script src="/static/js/modules/navigation.js?v=7"></script>
-<script src="/static/js/modules/planning.js?v=1"></script>
+<script src="/static/js/modules/planning.js?v=2"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->

@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """
-generateur_planning_airvs6.py v1.2 — station airvs_2025 (AIRVS 6)
-La grille est lue dans un fichier JSON (export du dashboard, option --grille). Génère planning_airvs6.liq, vérifie les playlists,
-écrit dans le volume Docker, contrôle le script et (avec --reload) redémarre le diffuseur.
-
+generateur_planning.py v1.3 — stations airvs_2025 (6, production) et airvs_2025-3 (10, test)
+La grille est lue dans le JSON exporté par le dashboard ; son champ "station" désigne la cible.
 Clé API : fichier .env à côté du script (chmod 600), ligne AZURACAST_API_KEY=identifiant:secret
 
-    sudo python3 generateur_planning_airvs6.py --dry-run     # affiche, n'écrit rien
-    sudo python3 generateur_planning_airvs6.py               # vérifie et écrit
-    sudo python3 generateur_planning_airvs6.py --reload      # idem puis redémarre
+    sudo python3 generateur_planning.py --grille planning_station10.json --dry-run
+    sudo python3 generateur_planning.py --grille planning_station10.json --reload
 """
 import argparse
 import json
@@ -22,7 +19,12 @@ from html.entities import codepoint2name
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-STATION = "airvs_2025"
+# slug : (identifiant AzuraCast, fichier chargé par le %include, production)
+STATIONS = {
+    "airvs_2025": (6, "planning_airvs6.liq", True),
+    "airvs_2025-3": (10, "planning_station10.liq", False),
+}
+STATION = STATION_ID = FICHIER = PRODUCTION = None  # fixés par la grille
 FUSEAU = ZoneInfo("Europe/Paris")
 
 def charger_grille(chemin):
@@ -32,8 +34,11 @@ def charger_grille(chemin):
     global EMISSION_ALIMENTATION, EMISSION_PLAGE, EMISSION_PLAGE_NUIT
     with open(chemin, encoding="utf-8") as f:
         g = json.load(f)
-    if g.get("station") != STATION:
-        sys.exit(f"Cette grille n'est pas celle de la station {STATION}.")
+    if g.get("station") not in STATIONS:
+        sys.exit(f"Station inconnue dans la grille : {g.get('station')!r}")
+    global STATION, STATION_ID, FICHIER, PRODUCTION
+    STATION = g["station"]
+    STATION_ID, FICHIER, PRODUCTION = STATIONS[STATION]
 
     def texte(v, motif):
         if not isinstance(v, str) or not re.fullmatch(motif, v):
@@ -84,7 +89,7 @@ def generer():
         ("emission_mary_plage_nuit", EMISSION_PLAGE_NUIT),
     ]
     return "\n".join(
-        ["# planning_airvs6.liq — GÉNÉRÉ par generateur_planning_airvs6.py, ne pas éditer à la main",
+        [f"# {FICHIER} — GÉNÉRÉ par generateur_planning.py, ne pas éditer à la main",
          "", f"blackout_dates = {liste(JOURS_FERIES)}", "",
          f"emission_mary_jours = {liste(JOURS_EMISSION)}"]
         + [f'{k} = "{v}"' for k, v in valeurs]
@@ -112,6 +117,16 @@ def nom_m3u(court):
         s += entite[0] if ord(c) > 127 and re.fullmatch("[A-Za-z]{2,}", entite) else c
     return quote(s, safe="").replace("%", "").replace("-", "_").replace(".", "_")
 
+def controler_station(base, cle):
+    """Le slug visé doit correspondre à l'identifiant attendu, sinon on ne touche à rien."""
+    import requests
+    r = requests.get(f"{base.rstrip('/')}/api/station/{STATION}",
+                     headers={"X-API-Key": cle}, timeout=30)
+    r.raise_for_status()
+    trouve = r.json().get("id")
+    if trouve != STATION_ID:
+        sys.exit(f"{STATION} porte l'identifiant {trouve} et non {STATION_ID} : arrêt.")
+
 def verifier_playlists(base, cle):
     import requests
     r = requests.get(f"{base.rstrip('/')}/api/station/{STATION}/playlists",
@@ -133,7 +148,7 @@ def chemin_volume():
             capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         sys.exit("Volume 'azuracast_station_data' introuvable : lancez avec sudo ou précisez --output.")
-    return os.path.join(racine, STATION, "planning_airvs6.liq")
+    return os.path.join(racine, STATION, FICHIER)
 
 def controle_liquidsoap():
     try:
@@ -172,8 +187,7 @@ def main():
     ap.add_argument("--skip-check", action="store_true", help="ne pas vérifier les playlists")
     ap.add_argument("--force", action="store_true", help="passer outre playlists manquantes et soirée en cours")
     ap.add_argument("--reload", action="store_true")
-    ap.add_argument("--grille", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                     "planning_station6.json"))
+    ap.add_argument("--grille", required=True, help="JSON exporté par le dashboard")
     args = ap.parse_args()
     charger_grille(args.grille)
 
@@ -184,8 +198,12 @@ def main():
         return
     if (not args.skip_check or args.reload) and not args.api_key:
         sys.exit("Clé API manquante (AZURACAST_API_KEY ou --api-key).")
-    if args.reload and soiree_en_cours() and not args.force:
-        sys.exit("Soirée d'émission en cours (19h50-22h40) : redémarrage refusé.")
+    if args.api_key:
+        controler_station(args.api_base, args.api_key)
+    if args.reload and soiree_en_cours():
+        if PRODUCTION and not args.force:
+            sys.exit("Soirée d'émission en cours (19h50-22h40) : redémarrage refusé.")
+        print("Attention : ce redémarrage vide la file de l'émission.")
     if not args.skip_check:
         problemes = verifier_playlists(args.api_base, args.api_key)
         for p in problemes:
