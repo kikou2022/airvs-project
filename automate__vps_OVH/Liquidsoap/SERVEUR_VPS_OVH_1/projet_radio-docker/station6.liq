@@ -17,12 +17,41 @@ MUSIQUE = "/music"
 #                     SOURCE AZURACAST 6 + FALLBACK MUSIQUE                   #
 ###############################################################################
 
-azuracast6 = input.http(
+def suivre_titres(adresse, s) =
+  s = insert_metadata(s)
+  dernier = ref("")
+  def maj() =
+    try
+      data = http.get(timeout=5., adresse)
+      let json.parse (d : {now_playing: {song: {artist: string, title: string}}}) = data
+      song = d.now_playing.song
+      cle = "#{song.artist} - #{song.title}"
+      if cle != dernier() then
+        dernier := cle
+        s.insert_metadata([("artist", song.artist), ("title", song.title)])
+        log("Titre : #{cle}")
+      end
+    catch err do
+      log("Titres indisponibles : #{err}")
+    end
+  end
+  thread.run(every=10., maj)
+  s
+end
+
+azuracast6 = input.ffmpeg(
   id="azuracast6_docker",
-  "https://azuracast.2026.airvs.fr:8000/radio.mp3",
   max_buffer=10.,
-  on_error=fun(msg) -> log("STATION 6 HORS LIGNE : #{msg}")
+  int_args=[("icy",0)],
+  "https://azuracast.2026.airvs.fr:8000/radio.mp3"
 )
+
+azuracast6.on_error(
+  synchronous=false,
+  fun(err) -> log("STATION 6 HORS LIGNE : #{err}")
+)
+
+azuracast6 = suivre_titres("https://azuracast.2026.airvs.fr/api/nowplaying/6", azuracast6)
 
 # Fallback : si AzuraCast 6 est en maintenance, playlist locale
 musique_s6 = amplify(3.5, playlist(reload=3600, id="musique_s6", MUSIQUE))
