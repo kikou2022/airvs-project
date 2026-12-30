@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 # slug : (identifiant AzuraCast, fichier chargé par le %include, production)
 STATIONS = {
     "airvs_2025": (6, "planning_airvs6.liq", True),
-    "airvs_2025-3": (10, "planning_station10.liq", False),
+    "airvs_2025-3": (10, "planning_airvs10.liq", False),
 }
 STATION = STATION_ID = FICHIER = PRODUCTION = None  # fixés par la grille
 FUSEAU = ZoneInfo("Europe/Paris")
