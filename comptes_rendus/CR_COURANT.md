@@ -2,38 +2,38 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour : 30/12/2026 — lot « 2026.12.30-A » (Programmation avancée,
-> étape 2)** · base : lot 29-E appliqué · livré par installateur autocontenu,
-> en attente d'application.
+> **Mis à jour : 30/12/2026 — lot « 2026.12.30-B » (station 10 dans la
+> Programmation avancée)** · base : lot 30-A appliqué · installateur
+> autocontenu, en attente d'application.
 
-## Lot 2026.12.30-A : émission et jours fériés (station 6)
+## Lot 2026.12.30-B
 
-- `blueprints/planning.py` : lecture, enregistrement, export de la grille.
-  Table `airvs_planning` créée au premier accès (une ligne par version).
-- `blueprints/planning_station6.json` : grille initiale.
-- Sous-onglets Émission, Jours fériés ; Publication = export JSON.
-- `airvs_planning/generateur_planning_airvs6.py` v1.2 : lit le JSON
-  (`--grille`), même planning que la v1.1 avec la grille initiale.
-- Worker inchangé. RIEN n'est envoyé au VPS par le dashboard.
+- Sélecteur : station 10 (test, par défaut) ou 6 (production). Un brouillon
+  par station ; bouton « Reprendre les valeurs de la station 10 » sur la 6
+  (rien n'est écrit avant « Enregistrer »).
+- `airvs_planning/generateur_planning.py` v1.3 remplace
+  `generateur_planning_airvs6.py` : `--grille` obligatoire, station lue dans
+  le JSON, identifiant contrôlé par l'API.
+- Worker inchangé. Rien n'est envoyé au VPS par le dashboard.
 
-### Déploiement
+### État des stations (exploitant, 30/12)
 
-Script deploy, puis relance Flask sur .39. Sur le VPS : copier le générateur
-et `planning_station6.json` dans le même dossier que `.env`.
+Station 10 : générateur + `%include` en test. Station 6 : encore sur son
+script .liq complet historique ; bascule après validation sur la 10.
 
-### Recette navigateur
+### Déploiement et recette
 
-1. Comparer les valeurs « Grille initiale » avec la grille réellement en
-   service sur la station 6 avant tout enregistrement.
-2. Modifier un champ, enregistrer : « Brouillon v1 » ; recharger la page.
-3. Exporter le JSON, puis `--dry-run --grille planning_station6.json`.
+Script deploy, relance Flask sur .39. Vérifier : changement de station,
+enregistrement sur la 10 sans effet sur la 6, export de chaque station.
+VPS : `generateur_planning.py`, `.env`, JSON exporté dans le même dossier ;
+`--dry-run` d'abord.
 
 ### Limites
 
-Pas d'historique ni de retour arrière dans l'interface ; séquences non
-éditables ; tout compte connecté peut enregistrer. Non testé : MySQL réel, .39.
+Séquences non éditables, pas d'historique dans l'interface. Listes de
+playlists de la 10 seulement si le worker les met en cache. Non testé :
+MySQL réel, .39, VPS.
 
 ## Rappel
 
-Mot de passe de base en clair dans `worker_ubuntu.py` et l'historique Git :
-à changer, puis à déplacer dans un `.env`.
+Mot de passe de base en clair dans `worker_ubuntu.py` et l'historique Git.
