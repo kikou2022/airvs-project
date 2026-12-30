@@ -2,59 +2,38 @@
 
 > Fichier roulant : remplacé à chaque étape importante (jamais empilé).
 > Historique complet : `git log -p -- comptes_rendus/CR_COURANT.md`.
-> **Mis à jour : 29/12/2026 — lot « 2026.12.29-E » (version worker attendue)**
-> · base : lot 29-D appliqué (2 commits au-dessus de a20add7) · livré par
-> installateur autocontenu, en attente d'application.
+> **Mis à jour : 30/12/2026 — lot « 2026.12.30-A » (Programmation avancée,
+> étape 2)** · base : lot 29-E appliqué · livré par installateur autocontenu,
+> en attente d'application.
 
-## Lot 2026.12.29-E : version worker attendue par le dashboard
+## Lot 2026.12.30-A : émission et jours fériés (station 6)
 
-Oubli du lot 29-D : le worker passe en 2026.12.29-D mais
-`config.py` attendait encore 2026.12.25-B (fausse alerte « Redéployez »).
-Correctif : `WORKER_VERSION_ATTENDUE = '2026.12.29-D'`. La recette contrôle
-désormais que les deux valeurs concordent. Déploiement : script deploy puis
-relance Flask sur .39 ; le worker n'est PAS à redémarrer.
+- `blueprints/planning.py` : lecture, enregistrement, export de la grille.
+  Table `airvs_planning` créée au premier accès (une ligne par version).
+- `blueprints/planning_station6.json` : grille initiale.
+- Sous-onglets Émission, Jours fériés ; Publication = export JSON.
+- `airvs_planning/generateur_planning_airvs6.py` v1.2 : lit le JSON
+  (`--grille`), même planning que la v1.1 avec la grille initiale.
+- Worker inchangé. RIEN n'est envoyé au VPS par le dashboard.
 
-Recette du 29-D validée par l'exploitant (hors cette alerte). Créneau #9
-(station 7, `dernier_lancement` vide) supprimé par l'exploitant.
+### Déploiement
 
-## Lot 2026.12.29-D : retrait de l'ancien outil, coquille du nouvel onglet
-
-Décision exploitant du 29/12 : « Programmation avancée » change de contenu
-(séquences Liquidsoap de la station 6, maquette validée). L'ancien outil,
-jamais utilisé, est retiré.
-
-- Front : ancien panneau, 2 modales, `couleur.js`. Nouveau sous-menu et 4
-  sous-onglets (Émission, Jours fériés, Séquences, Publication), vides.
-- Back : routes `/api/programmation_avance*`. Les routes `/api/pool/*` et
-  `/api/auto_check/*` du même blueprint sont CONSERVÉES (pool intervenants).
-- Worker 2026.12.29-D : plus de vérification ni d'exécution des créneaux.
-- Tables `airvs_grille_avance` / `airvs_historique_avance` conservées.
-
-### Avant application : créneaux actifs
-
-```sql
-SELECT id, station_id, jour_semaine, heure, dry_run FROM airvs_grille_avance WHERE actif = 1;
-```
-
-Des lignes avec `dry_run = 0` signifient que l'outil agit encore : les
-examiner avant d'appliquer, ils ne seront plus exécutés.
+Script deploy, puis relance Flask sur .39. Sur le VPS : copier le générateur
+et `planning_station6.json` dans le même dossier que `.env`.
 
 ### Recette navigateur
 
-1. Menu Antenne : « Programmation avancée » déplie 4 sous-onglets cliquables.
-2. Pool Intervenants : statistiques et résultats s'affichent comme avant.
-3. Worker : démarre sans erreur, cache « nowplaying » (barre du haut) à jour.
-4. Onglet Séquences et Monitoring antenne inchangés.
+1. Comparer les valeurs « Grille initiale » avec la grille réellement en
+   service sur la station 6 avant tout enregistrement.
+2. Modifier un champ, enregistrer : « Brouillon v1 » ; recharger la page.
+3. Exporter le JSON, puis `--dry-run --grille planning_station6.json`.
 
-### Vérifications de l'agent (hors pige et .39)
+### Limites
 
-Recette statique du lot ; navigation essayée dans un navigateur sans écran
-avec une API simulée. Non testé : base MySQL, worker en service, .39.
+Pas d'historique ni de retour arrière dans l'interface ; séquences non
+éditables ; tout compte connecté peut enregistrer. Non testé : MySQL réel, .39.
 
-### Restes connus
+## Rappel
 
-- Tâches `PROGRAMMATION_COULEUR` déjà en attente : elles le resteront.
-- `IMPORT_SHEETS_COULEUR` et `utils.py` (migration des anciennes tables) non
-  touchés (hors périmètre validé).
-- Prochain lot : grille de la station 6 en JSON et sous-onglets Émission et
-  Jours fériés.
+Mot de passe de base en clair dans `worker_ubuntu.py` et l'historique Git :
+à changer, puis à déplacer dans un `.env`.
