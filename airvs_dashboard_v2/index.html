@@ -4060,6 +4060,27 @@
                                 <label class="form-label">Animateur</label>
                                 <input type="text" class="form-control" id="blocAnimateur" placeholder="Optionnel">
                             </div>
+                            <!-- FEAT « créneaux répétés » : créer le même bloc à plusieurs
+                                 horaires d'un coup. Visible en création et duplication,
+                                 masqué en édition (un bloc existant = un seul créneau). -->
+                            <div class="col-12" id="zoneCreneauxSupp" style="display:none;">
+                                <label class="form-label mb-1">Créneaux répétés <span class="text-muted" style="font-weight:normal;">(même bloc, autres horaires)</span></label>
+                                <div id="creneauxSuppListe"></div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="ajouterCreneauSupp()">
+                                        <i class="bi bi-plus-lg"></i> Ajouter un créneau
+                                    </button>
+                                    <span class="text-muted" style="font-size:0.8rem;">ou répéter toutes les</span>
+                                    <input type="number" id="repIntervalle" min="1" max="12" value="4" class="form-control form-control-sm" style="width:70px;" aria-label="Intervalle en heures">
+                                    <span class="text-muted" style="font-size:0.8rem;">h,</span>
+                                    <input type="number" id="repNombre" min="1" max="10" value="3" class="form-control form-control-sm" style="width:70px;" aria-label="Nombre de répétitions">
+                                    <span class="text-muted" style="font-size:0.8rem;">fois</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="genererCreneauxRepetition()">
+                                        <i class="bi bi-arrow-repeat"></i> Générer
+                                    </button>
+                                </div>
+                                <div class="form-text">« Générer » complète la liste à partir du créneau principal ci-dessus (même durée). Ex. : 09:15 &rarr; 09:30 toutes les 4 h donne 13:15, 17:15 et 21:15 — soit 4 passages dans la journée. Le créneau principal compte pour la 1<sup>re</sup> répétition.</div>
+                            </div>
                             <div class="col-12">
                                 <label class="form-label">Couleur</label>
                                 <div class="d-flex flex-wrap align-items-center gap-1" id="colorPalette">

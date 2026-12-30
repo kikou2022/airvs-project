@@ -5,6 +5,8 @@
  *   - Chargement / rendu de la grille
  *   - CRUD blocs (création, édition, suppression)
  *   - Duplication d'un bloc vers un autre créneau/jour (horaires modifiables)
+ *   - Créneaux répétés : même bloc à plusieurs horaires d'un coup (manuel
+ *     ou « toutes les N heures ») — création et duplication
  *   - Export JSON / Import / Validation / Publication
  *   - Versions (création, activation)
  *   - Copie d'un jour vers un autre
@@ -13,6 +15,7 @@
  * Exposé global (window.*) :
  *   chargerGrille, ouvrirModalBloc, sauvegarderBloc, supprimerBloc,
  *   dupliquerBloc, dupliquerBlocDepuisModal,
+ *   ajouterCreneauSupp, genererCreneauxRepetition, viderCreneauxSupp,
  *   exporterGrille, telechargerExport, validerGrille,
  *   ouvrirModalCopierJour, copierJour,
  *   ouvrirModalVersions, creerVersion, activerVersion,
@@ -296,6 +299,10 @@
             jourBoxes.forEach(cb => cb.disabled = true);
             presetsBtns.forEach(b => b.disabled = true);
 
+            // Un bloc existant = un seul créneau : zone masquée et vidée
+            if ($('zoneCreneauxSupp')) $('zoneCreneauxSupp').style.display = 'none';
+            viderCreneauxSupp();
+
         } else {
             $('formBloc').reset();
             $('blocDbId').value = '';
@@ -303,6 +310,10 @@
             $('blocFin').value = '23:00';
             $('blocTypeLibre').style.display = 'none';
             selectColor(null, '#1DB954');
+
+            // Création : les créneaux répétés sont proposés d'emblée
+            if ($('zoneCreneauxSupp')) $('zoneCreneauxSupp').style.display = '';
+            viderCreneauxSupp();
 
             if (prefillJour) {
                 setJoursSelectionnes([prefillJour]);
@@ -361,25 +372,47 @@
                 const jours = getJoursSelectionnes();
                 if (!jours.length) { showToast('Sélectionnez au moins un jour', 'warning'); return; }
 
+                // Créneaux répétés : le créneau principal + les créneaux
+                // supplémentaires du modal. Chaque créneau × jour coché =
+                // un POST = un bloc ; le contrôle de chevauchement serveur
+                // s'applique individuellement à chaque créneau/jour.
+                const cr = lireCreneauxSupp();
+                if (cr.incomplets > 0) {
+                    showToast('Créneau supplémentaire incomplet : renseignez début ET fin (ou retirez la ligne)', 'warning');
+                    return;
+                }
+                const creneaux = [{ debut: payload.heure_debut, fin: payload.heure_fin }, ...cr.valides];
+                for (let i = 1; i < creneaux.length; i++) {
+                    if (creneaux[i].debut === creneaux[i].fin) {
+                        showToast(`Créneau supplémentaire n°${i + 1} : début et fin identiques`, 'warning');
+                        return;
+                    }
+                }
+
                 let ok = 0, erreurs = [];
                 for (const j of jours) {
-                    const p = { ...payload, jour_semaine: j };
-                    try {
-                        const json = await apiFetch('/api/grille_editoriale/bloc', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify(p)
-                        });
-                        if (json.status === 'ok') ok++;
-                        else erreurs.push(JOURS_LABELS[j] + ' : ' + json.message);
-                    } catch (e) {
-                        erreurs.push(JOURS_LABELS[j] + ' : ' + e.message);
+                    for (const c of creneaux) {
+                        const p = { ...payload, jour_semaine: j, heure_debut: c.debut, heure_fin: c.fin };
+                        try {
+                            const json = await apiFetch('/api/grille_editoriale/bloc', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify(p)
+                            });
+                            if (json.status === 'ok') ok++;
+                            else erreurs.push(JOURS_LABELS[j] + ' ' + c.debut + ' : ' + json.message);
+                        } catch (e) {
+                            erreurs.push(JOURS_LABELS[j] + ' ' + c.debut + ' : ' + e.message);
+                        }
                     }
                 }
                 if (ok > 0) {
                     bootstrap.Modal.getInstance($('modalBloc')).hide();
                     chargerGrille();
                     let msg = `${ok} bloc(s) créé(s)`;
+                    if (jours.length > 1 || creneaux.length > 1) {
+                        msg += ` (${creneaux.length} créneau(x) × ${jours.length} jour(s))`;
+                    }
                     if (erreurs.length) msg += ` — ${erreurs.length} erreur(s)`;
                     showToast(msg, erreurs.length ? 'warning' : 'success');
                 } else {
@@ -455,6 +488,12 @@
         $('formBloc').reset();
         $('blocDbId').value = '';
 
+        // Duplication : les créneaux répétés sont proposés (le créneau
+        // principal est pré-rempli du bloc source, on peut ensuite générer
+        // les répétitions « toutes les N h » ou les ajouter à la main)
+        if ($('zoneCreneauxSupp')) $('zoneCreneauxSupp').style.display = '';
+        viderCreneauxSupp();
+
         // Pré-remplissage identique au mode édition
         $('blocTitre').value = bloc.title;
         $('blocDebut').value = bloc.start;
@@ -486,6 +525,95 @@
         presetsBtns.forEach(b => b.disabled = false);
 
         modal.show();
+    };
+
+    // ═══ FEAT « créneaux répétés » ═══════════════════════════════════════
+    // Créer le même bloc à plusieurs horaires d'un coup : le créneau
+    // principal (Début/Fin) + des créneaux supplémentaires ajoutés dans le
+    // modal (manuellement, ou générés par « répéter toutes les N h »).
+    // Chaque créneau × chaque jour coché = un bloc créé (POST individuel,
+    // donc le contrôle de chevauchement serveur s'applique à chacun).
+    // Zone visible en création et duplication ; masquée en édition.
+
+    function _fmtMinutes(mins) {
+        const h = Math.floor(mins / 60) % 24;
+        const m = mins % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
+
+    window.viderCreneauxSupp = function() {
+        const liste = $('creneauxSuppListe');
+        if (liste) liste.innerHTML = '';
+    };
+
+    window.ajouterCreneauSupp = function(debut, fin) {
+        const liste = $('creneauxSuppListe');
+        if (!liste) return;
+        const row = document.createElement('div');
+        row.className = 'd-flex align-items-center gap-2 mb-1 creneau-supp-row';
+        row.innerHTML =
+            '<input type="time" class="form-control form-control-sm" style="max-width:110px;" value="' + (debut || '') + '" aria-label="Début du créneau supplémentaire">' +
+            '<span class="text-muted">&rarr;</span>' +
+            '<input type="time" class="form-control form-control-sm" style="max-width:110px;" value="' + (fin || '') + '" aria-label="Fin du créneau supplémentaire">' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" title="Retirer ce créneau" onclick="this.closest(\'.creneau-supp-row\').remove()">&times;</button>';
+        liste.appendChild(row);
+    };
+
+    function lireCreneauxSupp() {
+        const valides = [];
+        let incomplets = 0;
+        document.querySelectorAll('#creneauxSuppListe .creneau-supp-row').forEach(row => {
+            const ins = row.querySelectorAll('input[type="time"]');
+            const d = ins[0] ? ins[0].value : '';
+            const f = ins[1] ? ins[1].value : '';
+            if (d && f) valides.push({ debut: d, fin: f });
+            else if (d || f) incomplets++;
+        });
+        return { valides, incomplets };
+    }
+
+    window.genererCreneauxRepetition = function() {
+        const debut = $('blocDebut') ? $('blocDebut').value : '';
+        const fin = $('blocFin') ? $('blocFin').value : '';
+        if (!debut || !fin || debut === fin) {
+            showToast("Renseignez d'abord le créneau principal (début et fin différents)", 'warning');
+            return;
+        }
+        const interval = parseInt($('repIntervalle') ? $('repIntervalle').value : '4', 10);
+        const nombre = parseInt($('repNombre') ? $('repNombre').value : '3', 10);
+        if (!(interval >= 1 && interval <= 12) || !(nombre >= 1 && nombre <= 10)) {
+            showToast('Intervalle : 1 à 12 h — répétitions : 1 à 10', 'warning');
+            return;
+        }
+        const [h1, m1] = debut.split(':').map(Number);
+        const [h2, m2] = fin.split(':').map(Number);
+        const s = h1 * 60 + m1;
+        const duree = ((h2 * 60 + m2) - s + 1440) % 1440;
+
+        // La génération REMPLACE les créneaux supplémentaires existants
+        // (relancer « Générer » après ajustement de l'intervalle).
+        viderCreneauxSupp();
+        const generes = [];
+        let arretNuit = '';
+        for (let i = 1; i <= nombre; i++) {
+            const st = (s + i * interval * 60) % 1440;
+            // Plage nuit 01:00-06:00 : HORS grille (06:00 → 01:00). Un bloc
+            // qui y démarrerait serait créé en base mais invisible sur le
+            // dashboard et le site public → on arrête la génération là et
+            // on prévient (l'utilisateur ajuste l'intervalle ou le départ).
+            if (st >= 60 && st < 360) { arretNuit = _fmtMinutes(st); break; }
+            const en = (st + duree) % 1440;
+            ajouterCreneauSupp(_fmtMinutes(st), _fmtMinutes(en));
+            generes.push(_fmtMinutes(st));
+        }
+        let msg = generes.length + ' créneau(x) généré(s)';
+        if (generes.length) msg += ' : ' + generes.join(', ');
+        if (arretNuit) {
+            msg += ' — arrêt avant ' + arretNuit + ' (plage nuit 01:00-06:00, hors grille 06:00-01:00)';
+            showToast(msg, 'warning');
+        } else {
+            showToast(msg, 'success');
+        }
     };
 
     // ── Export ──
