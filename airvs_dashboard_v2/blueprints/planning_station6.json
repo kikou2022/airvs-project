@@ -1,0 +1,145 @@
+{
+  "station": "airvs_2025",
+  "filtrer_selections": true,
+  "sources_azuracast": [
+    "comblage_un_soir_a_la_baleine",
+    "selection_nuit"
+  ],
+  "jours_feries": [
+    "2026-11-11",
+    "2026-12-25",
+    "2027-01-01",
+    "2027-04-05",
+    "2027-05-01",
+    "2027-05-08",
+    "2027-05-14",
+    "2027-05-24",
+    "2027-07-14",
+    "2027-08-15",
+    "2027-11-01",
+    "2027-11-11",
+    "2027-12-25"
+  ],
+  "emission": {
+    "playlist": "le_2022_mary___semaine_51",
+    "debut": "2026-12-15",
+    "fin": "2027-01-12",
+    "jingle_fin": "jingle_20_22_out",
+    "jours": [
+      "1w",
+      "2w",
+      "3w",
+      "4w",
+      "5w"
+    ],
+    "alimentation": "19:55",
+    "debut_diffusion": "20:01",
+    "nuit": "22:35",
+    "fin_diffusion": "22:40"
+  },
+  "toujours": [
+    {
+      "nom": "Live concert",
+      "jours": [
+        "1w",
+        "2w",
+        "3w"
+      ],
+      "creneaux": [
+        "06h00m00s-20h00m00s and 30m00s-36m00s"
+      ],
+      "file": "live_concert",
+      "pistes": [
+        [
+          "jingle_live_mer",
+          false
+        ],
+        [
+          "selection_concert_live_mer",
+          true
+        ],
+        [
+          "virgule_live_mer",
+          false
+        ]
+      ]
+    }
+  ],
+  "hors_ferie": [
+    {
+      "nom": "Special",
+      "jours": [
+        "1w",
+        "2w",
+        "3w"
+      ],
+      "creneaux": [
+        "09h15m00s-09h29m00s",
+        "10h15m00s-10h29m00s",
+        "12h15m00s-12h29m00s",
+        "17h15m00s-17h29m00s"
+      ],
+      "file": "special",
+      "pistes": [
+        [
+          "id_special_in_mer_3_1",
+          false
+        ],
+        [
+          "selection_special_3_mer",
+          true
+        ],
+        [
+          "selection_special_1_mer",
+          true
+        ],
+        [
+          "virgule_special_mer_3_1",
+          false
+        ],
+        [
+          "selection_special_2_mer",
+          true
+        ],
+        [
+          "selection_special_5_mer",
+          true
+        ],
+        [
+          "id_special_out_mer_3_1",
+          false
+        ]
+      ]
+    },
+    {
+      "nom": "Special courte",
+      "jours": [
+        "1w",
+        "2w",
+        "3w"
+      ],
+      "creneaux": [
+        "14h15m00s-14h29m00s"
+      ],
+      "file": "special",
+      "pistes": [
+        [
+          "id_special_in_mer_3_2",
+          false
+        ],
+        [
+          "selection_special_4_mer",
+          true
+        ],
+        [
+          "selection_special_1_mer",
+          true
+        ],
+        [
+          "id_special_out_mer_3_1",
+          false
+        ]
+      ]
+    }
+  ]
+}

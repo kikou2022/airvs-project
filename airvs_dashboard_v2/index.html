@@ -3655,6 +3655,8 @@
             <!-- ════════════════════════════════════ -->
             <div class="tab-pane fade" id="nav-progav" role="tabpanel" aria-labelledby="nav-progav-tab">
                 <h4>🎨 Programmation avancée <small class="text-muted">Station 6 · airvs_2025</small></h4>
+                <div class="d-flex align-items-center gap-3 mb-2"><span class="badge bg-secondary" id="progavVersion">…</span><button type="button" class="btn btn-sm btn-outline-secondary" id="progavRecharger">Recharger</button></div>
+                <div class="d-none" id="progavMessage" role="status"></div>
                 <ul class="nav nav-pills mb-3" id="progavTabs" role="tablist">
                     <li class="nav-item" role="presentation"><button class="nav-link active" id="progav-em-tab" data-bs-toggle="pill" data-bs-target="#progav-em" type="button" role="tab">📻 Émission</button></li>
                     <li class="nav-item" role="presentation"><button class="nav-link" id="progav-fe-tab" data-bs-toggle="pill" data-bs-target="#progav-fe" type="button" role="tab">📅 Jours fériés</button></li>
@@ -3662,10 +3664,35 @@
                     <li class="nav-item" role="presentation"><button class="nav-link" id="progav-pu-tab" data-bs-toggle="pill" data-bs-target="#progav-pu" type="button" role="tab">🚀 Publication</button></li>
                 </ul>
                 <div class="tab-content">
-                    <div class="tab-pane fade show active" id="progav-em" role="tabpanel" aria-labelledby="progav-em-tab"><div class="alert alert-secondary">Émission : en préparation (prochain lot).</div></div>
-                    <div class="tab-pane fade" id="progav-fe" role="tabpanel" aria-labelledby="progav-fe-tab"><div class="alert alert-secondary">Jours fériés : en préparation (prochain lot).</div></div>
+                    <div class="tab-pane fade show active" id="progav-em" role="tabpanel" aria-labelledby="progav-em-tab">
+                        <div class="row g-3">
+                        <div class="col-md-6"><label class="form-label" for="progav_playlist">Playlist de l’émission</label><input class="form-control" id="progav_playlist" type="text" list="progavPlaylists" autocomplete="off"></div>
+                        <div class="col-md-6"><label class="form-label" for="progav_jingle_fin">Jingle de clôture</label><input class="form-control" id="progav_jingle_fin" type="text" list="progavPlaylists" autocomplete="off"></div>
+                        <div class="col-md-3"><label class="form-label" for="progav_debut">Début de période</label><input class="form-control" id="progav_debut" type="date"></div>
+                        <div class="col-md-3"><label class="form-label" for="progav_fin">Fin de période</label><input class="form-control" id="progav_fin" type="date"></div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                        <div class="col-md-3"><label class="form-label" for="progav_alimentation">Mise en file</label><input class="form-control" id="progav_alimentation" type="time"></div>
+                        <div class="col-md-3"><label class="form-label" for="progav_debut_diffusion">Début de diffusion</label><input class="form-control" id="progav_debut_diffusion" type="time"></div>
+                        <div class="col-md-3"><label class="form-label" for="progav_nuit">Sélection de nuit</label><input class="form-control" id="progav_nuit" type="time"></div>
+                        <div class="col-md-3"><label class="form-label" for="progav_fin_diffusion">Fin</label><input class="form-control" id="progav_fin_diffusion" type="time"></div>
+                        </div>
+                        <div class="mt-3"><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j1" value="1w"><label class="form-check-label" for="progav_j1">Lun</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j2" value="2w"><label class="form-check-label" for="progav_j2">Mar</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j3" value="3w"><label class="form-check-label" for="progav_j3">Mer</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j4" value="4w"><label class="form-check-label" for="progav_j4">Jeu</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j5" value="5w"><label class="form-check-label" for="progav_j5">Ven</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j6" value="6w"><label class="form-check-label" for="progav_j6">Sam</label></div><div class="form-check form-check-inline"><input class="form-check-input progav-jour" type="checkbox" id="progav_j7" value="7w"><label class="form-check-label" for="progav_j7">Dim</label></div></div>
+                        <div class="text-warning mt-2" id="progavAlertes"></div>
+                        <datalist id="progavPlaylists"></datalist>
+                        <button type="button" class="btn btn-primary progav-enregistrer mt-3">Enregistrer le brouillon</button>
+                    </div>
+                    <div class="tab-pane fade" id="progav-fe" role="tabpanel" aria-labelledby="progav-fe-tab">
+                        <p>Ces dates suspendent les « Special » et l’émission. Le live concert est maintenu.</p>
+                        <div class="input-group mb-3" style="max-width:26rem"><input type="date" class="form-control" id="progavNouveauFerie" aria-label="Nouvelle date"><button type="button" class="btn btn-outline-primary" id="progavAjouterFerie">Ajouter</button></div>
+                        <ul class="list-group" id="progavFeries" style="max-width:26rem"></ul>
+                        <button type="button" class="btn btn-primary progav-enregistrer mt-3">Enregistrer le brouillon</button>
+                    </div>
                     <div class="tab-pane fade" id="progav-se" role="tabpanel" aria-labelledby="progav-se-tab"><div class="alert alert-secondary">Séquences : en préparation (prochain lot).</div></div>
-                    <div class="tab-pane fade" id="progav-pu" role="tabpanel" aria-labelledby="progav-pu-tab"><div class="alert alert-secondary">Publication : en préparation (prochain lot).</div></div>
+                    <div class="tab-pane fade" id="progav-pu" role="tabpanel" aria-labelledby="progav-pu-tab">
+                        <p>La publication vers la station arrivera dans un prochain lot. En attendant, exportez la grille enregistrée et lancez le générateur sur le serveur.</p>
+                        <a class="btn btn-outline-primary" href="/api/planning/6/export">Exporter le JSON</a>
+                    </div>
                 </div>
             </div>
 
@@ -5545,6 +5572,7 @@
 <!-- ═══════════════════════════════════════════════════ -->
 <!-- Navigation sidebar (module externe) -->
 <script src="/static/js/modules/navigation.js?v=7"></script>
+<script src="/static/js/modules/planning.js?v=1"></script>
 
 
 <!-- ══════════════════════════════════════════════════ -->

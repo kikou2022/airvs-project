@@ -89,6 +89,8 @@ BLUEPRINT_FILES=(
     "blueprints/grille.py"
     "blueprints/shazam.py"
     "blueprints/programmation.py"
+    "blueprints/planning.py"
+    "blueprints/planning_station6.json"
     "blueprints/taches.py"
     "blueprints/pipeline_import.py"
     # ─── Rotation éditoriale (implémentée — 21.3) ──────────────────────────

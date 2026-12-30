@@ -37,6 +37,7 @@ from blueprints.piges import piges_bp
 from blueprints.grille import grille_bp
 from blueprints.shazam import shazam_bp, _assurer_schema_shazam
 from blueprints.programmation import programmation_bp
+from blueprints.planning import planning_bp  # 29-F Programmation avancee
 from blueprints.taches import taches_bp
 from blueprints.pipeline_import import pipeline_import_bp, _assurer_schema_browse_roots
 from blueprints.rotation import rotation_bp  # Phase 21.3 — onglet Rotation éditoriale
@@ -99,6 +100,7 @@ def index():
 
 # ─── Enregistrement des Blueprints ─────────────────────────────────────
 app.register_blueprint(login_bp)
+app.register_blueprint(planning_bp)
 app.register_blueprint(explorateur_bp)
 app.register_blueprint(sync_mp3_bp)
 app.register_blueprint(flux_bp)
