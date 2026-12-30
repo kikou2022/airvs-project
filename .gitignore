@@ -55,3 +55,10 @@ sites_internet/
 *.patch
 INTEGRATION-*.md
 LISEZ-MOI-MISE-EN-LIGNE.md
+*.bak-*
+*.bak
+ARCHIVES/
+Evolution_station6 - NON VALIDÉ/
+*_save*.liq
+*.bak-*
+*.bak
